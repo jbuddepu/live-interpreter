@@ -12,7 +12,9 @@ import com.microsoft.cognitiveservices.speech.audio.PushAudioInputStream
 import com.microsoft.cognitiveservices.speech.translation.SpeechTranslationConfig
 import com.microsoft.cognitiveservices.speech.translation.TranslationRecognizer
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 interface SpeakCallbacks {
@@ -45,6 +47,12 @@ class SpeakTranslationEngine(
     private var lastGerman: String = ""
     private var receivedSpeech = false
 
+    @Volatile
+    private var recognizedLatch: CountDownLatch? = null
+
+    @Volatile
+    private var synthesisDoneLatch: CountDownLatch? = null
+
     fun preWarm(initialSettings: TranslationSettings) {
         settings = initialSettings
         executor.execute {
@@ -70,12 +78,16 @@ class SpeakTranslationEngine(
             lastEnglish = ""
             lastGerman = ""
             receivedSpeech = false
+            recognizedLatch = CountDownLatch(1)
+            synthesisDoneLatch = CountDownLatch(1)
         }
         isCapturing.set(true)
         executor.execute {
             if (recognizer == null || pushStream == null) {
                 if (!prepareRecognizer(openConnectionNow = true)) {
                     isCapturing.set(false)
+                    recognizedLatch?.countDown()
+                    synthesisDoneLatch?.countDown()
                     return@execute
                 }
             }
@@ -85,6 +97,8 @@ class SpeakTranslationEngine(
             } catch (e: Exception) {
                 AudioLogger.e("Speak startContinuousRecognitionAsync failed", e)
                 isCapturing.set(false)
+                recognizedLatch?.countDown()
+                synthesisDoneLatch?.countDown()
                 callbacks.onSpeakError("Speak start failed: ${e.message}")
             }
         }
@@ -110,14 +124,34 @@ class SpeakTranslationEngine(
     fun finishCaptureAndSynthesize() {
         isCapturing.set(false)
         executor.execute {
+            val recLatch = recognizedLatch
+            val synthLatch = synthesisDoneLatch
             try {
                 pushStream?.close()
-                // Wait briefly for Azure to finalize & emit recognized + synthesizing
-                Thread.sleep(900)
-                recognizer?.stopContinuousRecognitionAsync()?.get()
             } catch (e: Exception) {
-                AudioLogger.w("Speak finalize error: ${e.message}")
+                AudioLogger.w("Speak pushStream close error: ${e.message}")
             }
+
+            // Wait for final recognized event, then end-of-synthesis signal, capped at 6 s total.
+            val deadlineNs = System.nanoTime() + FINALIZE_TIMEOUT_NS
+            var timedOut = false
+            if (recLatch != null) {
+                val remMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).coerceAtLeast(1L)
+                if (!recLatch.await(remMs, TimeUnit.MILLISECONDS)) {
+                    timedOut = true
+                }
+            }
+            if (!timedOut && synthLatch != null) {
+                val remMs = ((deadlineNs - System.nanoTime()) / 1_000_000L).coerceAtLeast(1L)
+                if (!synthLatch.await(remMs, TimeUnit.MILLISECONDS)) {
+                    timedOut = true
+                }
+            }
+            if (timedOut) {
+                AudioLogger.w("speak_finalize_timeout")
+            }
+
+            runCatching { recognizer?.stopContinuousRecognitionAsync()?.get() }
 
             val pcm: ByteArray
             val en: String
@@ -146,6 +180,8 @@ class SpeakTranslationEngine(
 
     fun shutdown() {
         isCapturing.set(false)
+        recognizedLatch?.countDown()
+        synthesisDoneLatch?.countDown()
         executor.execute { closeLocked() }
     }
 
@@ -184,12 +220,20 @@ class SpeakTranslationEngine(
                             lastGerman = if (lastGerman.isBlank()) de else "$lastGerman $de"
                         }
                     }
+                    recognizedLatch?.countDown()
+                } else if (e.result.reason == ResultReason.NoMatch) {
+                    recognizedLatch?.countDown()
+                    synthesisDoneLatch?.countDown()
                 }
             }
 
             rec.synthesizing.addEventListener { _, e ->
-                val raw = e.result.audio ?: return@addEventListener
-                if (raw.isEmpty()) return@addEventListener
+                val raw = e.result.audio
+                if (raw == null || raw.isEmpty()) {
+                    // Empty audio chunk signals end-of-synthesis.
+                    synthesisDoneLatch?.countDown()
+                    return@addEventListener
+                }
                 val parsed = WavHeaderParser.parseAndStrip(raw)
                 if (parsed.pcmPayload.isNotEmpty()) {
                     synchronized(lock) {
@@ -199,11 +243,18 @@ class SpeakTranslationEngine(
             }
 
             rec.canceled.addEventListener { _, e ->
+                recognizedLatch?.countDown()
+                synthesisDoneLatch?.countDown()
                 if (e.reason == CancellationReason.Error && isCapturing.get()) {
                     val msg = "ErrorCode=${e.errorCode} | Details=${e.errorDetails}"
                     AudioLogger.e("Speak recognizer canceled: $msg")
                     callbacks.onSpeakError(msg)
                 }
+            }
+
+            rec.sessionStopped.addEventListener { _, _ ->
+                recognizedLatch?.countDown()
+                synthesisDoneLatch?.countDown()
             }
 
             pushStream = stream
@@ -232,5 +283,6 @@ class SpeakTranslationEngine(
 
     companion object {
         private const val SAMPLE_RATE = 16_000
+        private const val FINALIZE_TIMEOUT_NS = 6_000_000_000L // 6 s cap
     }
 }

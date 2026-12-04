@@ -484,77 +484,46 @@ class AudioLoopbackService : Service() {
             return
         }
 
-        val rawOutputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val speakerDesc = DeviceSelector.selectSpeaker(rawOutputs.map { it.toDescriptor() })
-        val speakerDevice = speakerDesc?.let { sd -> rawOutputs.firstOrNull { it.id == sd.id } }
-
-        val minBuf = AudioTrack.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(maxOf(minBuf, CHUNK_BYTES * 2))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-
         _state.update {
             it.copy(
                 conversationMode = ConversationMode.SPEAK_PLAYBACK,
                 isPlayingGermanOnSpeaker = true,
+                speakStatusMessage = null,
             )
         }
 
-        try {
-            if (speakerDevice != null) {
-                track.setPreferredDevice(speakerDevice)
-            }
-            track.play()
-            val firstAudioMs = System.currentTimeMillis()
-            val enToDeMs = (firstAudioMs - speakReleaseMs).coerceAtLeast(0L)
-            latencyTracker.recordEnToDeLatency(
-                buttonReleaseMs = speakReleaseMs,
-                firstAudioMs = firstAudioMs,
-                englishText = englishText,
-                germanText = germanText,
-            )
-            _state.update { it.copy(lastEnToDeLatencyMs = enToDeMs) }
-            AudioLogger.i("Playing German on phone speaker (en_to_de=${enToDeMs}ms, bytes=${pcm.size})")
-            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-        } catch (e: Exception) {
-            AudioLogger.e("Speaker playback error", e)
-        } finally {
-            runCatching {
-                track.stop()
-                track.release()
-            }
-            conversationSm.onPlaybackFinished()
-            synchronized(audioLock) {
-                if (keepRunning && !isPausedByBluetooth && !isPausedByFocus) {
-                    runCatching { audioTrack?.play() }
-                } else if (isPausedByBluetooth) {
-                    runCatching { audioRecord?.stop() }
-                }
-            }
-            _state.update {
-                it.copy(
-                    conversationMode = ConversationMode.LISTEN,
-                    isPlayingGermanOnSpeaker = false,
+        SpeakerPlaybackHelper.playGermanOnSpeaker(
+            audioManager = audioManager,
+            pcm = pcm,
+            onBeforePlay = { firstAudioMs ->
+                val enToDeMs = (firstAudioMs - speakReleaseMs).coerceAtLeast(0L)
+                latencyTracker.recordEnToDeLatency(
+                    buttonReleaseMs = speakReleaseMs,
+                    firstAudioMs = firstAudioMs,
+                    englishText = englishText,
+                    germanText = germanText,
                 )
+                _state.update { it.copy(lastEnToDeLatencyMs = enToDeMs) }
+                AudioLogger.i("Playing German on phone speaker (en_to_de=${enToDeMs}ms, bytes=${pcm.size})")
+            },
+            onRouteError = { err ->
+                _state.update { it.copy(speakStatusMessage = err) }
+            },
+        )
+
+        conversationSm.onPlaybackFinished()
+        synchronized(audioLock) {
+            if (keepRunning && !isPausedByBluetooth && !isPausedByFocus) {
+                runCatching { audioTrack?.play() }
+            } else if (isPausedByBluetooth) {
+                runCatching { audioRecord?.stop() }
             }
+        }
+        _state.update {
+            it.copy(
+                conversationMode = ConversationMode.LISTEN,
+                isPlayingGermanOnSpeaker = false,
+            )
         }
     }
 

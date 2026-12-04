@@ -97,5 +97,10 @@ class DeviceSelectorTest {
         assertTrue(DeviceSelector.isSpeakerOutput(speaker))
         // English output must NEVER accept speaker
         assertFalse(DeviceSelector.isAcceptedOutput(speaker))
+
+        // Speaker route guard rejects Bluetooth A2DP/SCO and accepts only TYPE_BUILTIN_SPEAKER
+        assertTrue(SpeakerPlaybackHelper.verifySpeakerRoute(speaker))
+        assertFalse(SpeakerPlaybackHelper.verifySpeakerRoute(outputs[2]))
+        assertFalse(SpeakerPlaybackHelper.verifySpeakerRoute(null))
     }
 }
