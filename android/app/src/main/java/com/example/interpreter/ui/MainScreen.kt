@@ -69,26 +69,30 @@ import com.example.interpreter.translation.TranslationSettings
 import com.example.interpreter.translation.VoiceGender
 import java.util.Locale
 
-private val BgDark = Color(0xFF080D11)
-private val SurfaceDark = Color(0xFF11181F)
-private val SurfaceAltDark = Color(0xFF1D252D)
-private val MutedDark = Color(0xFF192028)
-private val AccentDark = Color(0xFF202A35)
-private val BorderSubtle = Color(0x17FFFFFF)
-private val PrimaryEmerald = Color(0xFF79EB8A)
-private val PrimaryFg = Color(0xFF080D11)
-private val DestructiveRed = Color(0xFFF4514F)
-private val TextPrimary = Color(0xFFF8F8F8)
-private val TextMuted = Color(0xFF7D8792)
-private val TextGerman = Color(0xFF9BB0C7)
-private val TextPartial = Color(0xFF6B727A)
-private val SimpleGreen = Color(0xFF79EB8A)
-private val ChipGreenBg = Color(0xFF133822)
-private val ChipGreenFg = Color(0xFF79EB8A)
-private val ChipRedBg = Color(0xFF3D1418)
-private val ChipRedFg = Color(0xFFFF645F)
-private val ChipAmberBg = Color(0xFF3A2B0E)
-private val ChipAmberFg = Color(0xFFF7B83D)
+private val BgDark = Color(0xFFF4F4F4)
+private val SurfaceDark = Color(0xFFFFFFFF)
+private val SurfaceAltDark = Color(0xFFEBEBEB)
+private val MutedDark = Color(0xFFE5E5E5)
+private val AccentDark = Color(0xFF0D0D0D)
+private val BorderSubtle = Color(0xFFE2E2E2)
+private val PrimaryEmerald = Color(0xFF0D0D0D)
+private val PrimaryFg = Color(0xFFFFFFFF)
+private val DestructiveRed = Color(0xFFDC2626)
+private val TextPrimary = Color(0xFF111111)
+private val TextMuted = Color(0xFF6B7280)
+private val TextGerman = Color(0xFF4B5563)
+private val TextPartial = Color(0xFF9CA3AF)
+private val SimpleGreen = Color(0xFF15803D)
+private val SimpleGreenOnBlack = Color(0xFF79EB8A)
+private val CardBlack = Color(0xFF0D0D0D)
+private val TextOnBlack = Color(0xFFFAFAFA)
+private val TextMutedOnBlack = Color(0xFF9CA3AF)
+private val ChipGreenBg = Color(0xFFDCFCE7)
+private val ChipGreenFg = Color(0xFF15803D)
+private val ChipRedBg = Color(0xFFFEE2E2)
+private val ChipRedFg = Color(0xFFB91C1C)
+private val ChipAmberBg = Color(0xFFFEF3C7)
+private val ChipAmberFg = Color(0xFFB45309)
 
 private enum class ActiveScreen {
     MAIN,
@@ -290,169 +294,121 @@ private fun InterpreterMainView(
     onOpenDebug: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
+    val sourceListState = rememberLazyListState()
+    val translatedListState = rememberLazyListState()
     val entries = state.subtitleEntries
     val hasPartial = state.germanPartial.isNotBlank() || state.englishPartial.isNotBlank()
     val running = state.isActiveOrPaused
     var selectedModeIndex by remember(settings.handsFreeEnabled) {
         mutableStateOf(if (settings.handsFreeEnabled) 2 else 1)
     }
+    var showTextControls by remember { mutableStateOf(false) }
 
     LaunchedEffect(entries.size, state.germanPartial, state.englishPartial) {
         val totalItems = entries.size + if (hasPartial) 1 else 0
         if (totalItems > 0) {
-            listState.animateScrollToItem(totalItems - 1)
+            sourceListState.animateScrollToItem(totalItems - 1)
+            translatedListState.animateScrollToItem(totalItems - 1)
         }
     }
 
     val chipInfo = resolveStateChip(state)
     val remMin = (state.monthlyRemainingSeconds / 60.0).coerceAtLeast(0.0)
     val tierProgress = (remMin / 270.0).toFloat().coerceIn(0f, 1f)
+    val latestIsUserEn = entries.lastOrNull()?.isUserEnglish == true
 
-    Column(modifier = modifier.background(BgDark)) {
-        // Lovable-style Header
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(
+        modifier = modifier
+            .background(BgDark)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Minimalist Apple/Nothing-inspired Header Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Status Pill
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(SurfaceDark)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Status Pill
-                Row(
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(SurfaceDark)
-                        .border(1.dp, BorderSubtle, RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(chipInfo.fg)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = chipInfo.label,
-                        color = TextPrimary,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(chipInfo.fg)
+                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = chipInfo.label,
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
 
-                // Settings / Debug buttons
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // Settings & Debug circular/pill actions
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, BorderSubtle),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = SurfaceDark,
+                        contentColor = TextPrimary,
+                    ),
                 ) {
+                    Text("Settings", fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+                if (BuildConfig.DEBUG) {
                     OutlinedButton(
-                        onClick = onOpenSettings,
-                        shape = RoundedCornerShape(10.dp),
+                        onClick = onOpenDebug,
+                        shape = RoundedCornerShape(50),
                         border = BorderStroke(1.dp, BorderSubtle),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = SurfaceDark,
-                            contentColor = TextPrimary,
+                            contentColor = TextMuted,
                         ),
                     ) {
-                        Text("Settings", fontSize = 12.sp, maxLines = 1)
-                    }
-                    if (BuildConfig.DEBUG) {
-                        OutlinedButton(
-                            onClick = onOpenDebug,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BorderSubtle),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = SurfaceDark,
-                                contentColor = TextGerman,
-                            ),
-                        ) {
-                            Text("Debug", fontSize = 12.sp, maxLines = 1)
-                        }
+                        Text("Debug", fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     }
                 }
             }
+        }
 
-            // Subtitle header + Free tier progress + Simple mode badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "DE ↔ EN LIVE INTERPRETER",
-                        color = TextMuted,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.4.sp,
-                        maxLines = 1,
-                    )
-                    if (settings.simpleEnglishEnabled) {
-                        Text(
-                            text = "Simple mode: subtitles only",
-                            color = SimpleGreen,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-                Column(modifier = Modifier.width(126.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Free",
-                            color = TextMuted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = String.format(Locale.US, "%.1f/270m", remMin),
-                            color = if (state.monthlyWarningReached) ChipAmberFg else TextMuted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = { tierProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = if (state.monthlyWarningReached) ChipAmberFg else PrimaryEmerald,
-                        trackColor = MutedDark,
-                    )
-                }
-            }
-
-            // Segmented Mode Bar: Listen-Only | Push-to-Talk | Hands-Free DE↔EN
+        // Mode Pills Row + Quota Pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
                     .background(SurfaceDark)
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(50))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val modes = listOf("Listen-Only", "Push-to-Talk", "Hands-Free DE↔EN")
+                val modes = listOf("Listen", "Speak", "Hands-Free")
                 modes.forEachIndexed { index, label ->
                     val selected = selectedModeIndex == index
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (selected) AccentDark else Color.Transparent)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) CardBlack else Color.Transparent)
                             .clickable {
                                 selectedModeIndex = index
                                 val wantsHandsFree = index == 2
@@ -460,12 +416,12 @@ private fun InterpreterMainView(
                                     onToggleHandsFree(wantsHandsFree)
                                 }
                             }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
-                            color = if (selected) TextPrimary else TextMuted,
+                            color = if (selected) TextOnBlack else TextMuted,
                             fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
@@ -473,312 +429,425 @@ private fun InterpreterMainView(
                     }
                 }
             }
-        }
 
-        HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
+            Spacer(modifier = Modifier.width(8.dp))
 
-        // Banners
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (state.isPlayingGermanOnSpeaker) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
+            Column(
+                modifier = Modifier
+                    .width(92.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = String.format(Locale.US, "%.0f/270m", remMin),
+                    color = if (state.monthlyWarningReached) ChipAmberFg else TextMuted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                LinearProgressIndicator(
+                    progress = { tierProgress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ChipAmberBg)
-                        .border(1.dp, ChipAmberFg.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "Playing German on phone speaker",
-                        color = ChipAmberFg,
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-
-            val bannerError = buildClearErrorMessage(state)
-            if (bannerError != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ChipRedBg)
-                        .border(1.dp, ChipRedFg.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = bannerError,
-                        color = ChipRedFg,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = if (state.monthlyWarningReached) ChipAmberFg else CardBlack,
+                    trackColor = MutedDark,
+                )
             }
         }
 
-        // Scrollable Subtitle Feed (each turn is its own Lovable card)
-        LazyColumn(
-            state = listState,
+        // Banners (Speaker playback + Errors + Simple mode)
+        if (state.isPlayingGermanOnSpeaker) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ChipAmberBg)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = "Playing German on phone speaker",
+                    color = ChipAmberFg,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
+        val bannerError = buildClearErrorMessage(state)
+        if (bannerError != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ChipRedBg)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = bannerError,
+                    color = ChipRedFg,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+
+        // Split Dual-Card View (Top White Source Card + Bottom Jet-Black Translation Card + Center Swap Badge)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .weight(1f),
         ) {
-            if (entries.isEmpty() && !hasPartial) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 72.dp, start = 12.dp, end = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // TOP WHITE CARD — Heard / Source Speech
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.46f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(SurfaceDark)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(24.dp))
+                        .padding(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = if (running) "Listening for German or English..." else "Press Start and speak German or English.",
-                            color = TextPrimary,
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = if (running) "Verbindung aktiv — sprechen Sie jetzt." else "Drücken Sie Start und sprechen Sie Deutsch oder Englisch.",
-                            color = TextGerman,
-                            fontSize = 14.sp,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            } else {
-                items(entries, key = { it.id }) { entry ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (entry.isUserEnglish) AccentDark else SurfaceDark)
-                            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val badgeLabel = entry.directionLabel ?: if (entry.isUserEnglish) "EN→DE" else "DE→EN"
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(BgDark)
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(50))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (badgeLabel == "unclear") ChipRedBg else AccentDark)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = badgeLabel,
-                                    color = if (badgeLabel == "unclear") ChipRedFg else TextGerman,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                        }
-
-                        if (entry.isUserEnglish) {
                             Text(
-                                text = "You (EN): ${entry.english}",
-                                color = TextGerman,
-                                fontSize = (settings.subtitleFontSizeSp * 0.68f).coerceAtLeast(13f).sp,
+                                text = if (latestIsUserEn) "From · English" else "From · German",
+                                color = TextPrimary,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                             )
+                        }
+                        if (settings.simpleEnglishEnabled) {
                             Text(
-                                text = entry.german,
-                                color = TextPrimary,
-                                fontSize = settings.subtitleFontSizeSp.sp,
-                                lineHeight = (settings.subtitleFontSizeSp * 1.28f).sp,
-                                fontWeight = FontWeight.SemiBold,
+                                text = "Simple mode: subtitles only",
+                                color = SimpleGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
                             )
-                        } else {
-                            if (entry.german.isNotBlank()) {
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    LazyColumn(
+                        state = sourceListState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (entries.isEmpty() && !hasPartial) {
+                            item {
                                 Text(
-                                    text = entry.german,
-                                    color = TextGerman,
-                                    fontSize = (settings.subtitleFontSizeSp * 0.65f).coerceAtLeast(13f).sp,
+                                    text = if (running) "Listening..." else "Press Start and speak German or English.",
+                                    color = TextMuted,
+                                    fontSize = (settings.subtitleFontSizeSp * 0.9f).coerceAtLeast(16f).sp,
+                                    fontWeight = FontWeight.Normal,
                                 )
                             }
-                            Text(
-                                text = entry.english,
-                                color = TextPrimary,
-                                fontSize = settings.subtitleFontSizeSp.sp,
-                                lineHeight = (settings.subtitleFontSizeSp * 1.28f).sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (!entry.simpleEnglish.isNullOrBlank()) {
-                                Text(
-                                    text = "Simple: ${entry.simpleEnglish}",
-                                    color = SimpleGreen,
-                                    fontSize = (settings.subtitleFontSizeSp * 0.78f).coerceAtLeast(14f).sp,
-                                )
+                        } else {
+                            items(entries, key = { "src-${it.id}" }) { entry ->
+                                val srcLine = if (entry.isUserEnglish) entry.english else entry.german
+                                if (srcLine.isNotBlank()) {
+                                    Text(
+                                        text = srcLine,
+                                        color = if (entry == entries.lastOrNull()) TextPrimary else TextMuted,
+                                        fontSize = (settings.subtitleFontSizeSp * 0.85f).coerceAtLeast(15f).sp,
+                                        lineHeight = (settings.subtitleFontSizeSp * 1.15f).sp,
+                                        fontWeight = if (entry == entries.lastOrNull()) FontWeight.Medium else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                            if (state.germanPartial.isNotBlank()) {
+                                item {
+                                    Text(
+                                        text = state.germanPartial,
+                                        color = TextPartial,
+                                        fontStyle = FontStyle.Italic,
+                                        fontSize = (settings.subtitleFontSizeSp * 0.85f).coerceAtLeast(15f).sp,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                if (hasPartial) {
-                    item {
-                        Column(
+
+                // BOTTOM JET-BLACK CARD — Translated Speech
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.54f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(CardBlack)
+                        .padding(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SurfaceDark)
-                                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFF1C1C1E))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
-                            if (state.germanPartial.isNotBlank()) {
+                            Text(
+                                text = if (latestIsUserEn) "To · German" else "To · English",
+                                color = TextOnBlack,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        val lastDir = entries.lastOrNull()?.directionLabel
+                        if (lastDir != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (lastDir == "unclear") Color(0xFF3F1D1D) else Color(0xFF1F2937))
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            ) {
                                 Text(
-                                    text = state.germanPartial,
-                                    color = TextPartial,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = (settings.subtitleFontSizeSp * 0.65f).coerceAtLeast(13f).sp,
+                                    text = lastDir,
+                                    color = if (lastDir == "unclear") Color(0xFFFCA5A5) else TextMutedOnBlack,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
                                 )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    LazyColumn(
+                        state = translatedListState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (entries.isEmpty() && !hasPartial) {
+                            item {
+                                Text(
+                                    text = "Drücken Sie Start und sprechen Sie Deutsch oder Englisch.",
+                                    color = TextMutedOnBlack,
+                                    fontSize = (settings.subtitleFontSizeSp * 0.88f).coerceAtLeast(15f).sp,
+                                )
+                            }
+                        } else {
+                            items(entries, key = { "tgt-${it.id}" }) { entry ->
+                                val tgtLine = if (entry.isUserEnglish) entry.german else entry.english
+                                val isLatest = entry == entries.lastOrNull() && state.englishPartial.isBlank()
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = tgtLine,
+                                        color = if (isLatest) TextOnBlack else TextMutedOnBlack,
+                                        fontSize = settings.subtitleFontSizeSp.sp,
+                                        lineHeight = (settings.subtitleFontSizeSp * 1.25f).sp,
+                                        fontWeight = if (isLatest) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                    if (!entry.simpleEnglish.isNullOrBlank()) {
+                                        Text(
+                                            text = "Simple: ${entry.simpleEnglish}",
+                                            color = SimpleGreenOnBlack,
+                                            fontSize = (settings.subtitleFontSizeSp * 0.78f).coerceAtLeast(14f).sp,
+                                        )
+                                    }
+                                }
                             }
                             if (state.englishPartial.isNotBlank()) {
-                                Text(
-                                    text = state.englishPartial,
-                                    color = TextPartial,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = settings.subtitleFontSizeSp.sp,
-                                    lineHeight = (settings.subtitleFontSizeSp * 1.28f).sp,
-                                )
+                                item {
+                                    Text(
+                                        text = state.englishPartial,
+                                        color = TextMutedOnBlack,
+                                        fontStyle = FontStyle.Italic,
+                                        fontSize = settings.subtitleFontSizeSp.sp,
+                                        lineHeight = (settings.subtitleFontSizeSp * 1.25f).sp,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            // Overlapping Center Circular Swap / Mode Indicator (matching screenshot)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = 18.dp)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(CardBlack)
+                    .border(3.dp, BgDark, CircleShape)
+                    .clickable { onToggleHandsFree(!settings.handsFreeEnabled) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "⇄",
+                    color = TextOnBlack,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
 
-        // Lovable Footer Bar
-        HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SurfaceDark.copy(alpha = 0.78f))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        // Collapsible Text Settings Card (triggered by Tt button, like screenshot 1 center)
+        if (showTextControls) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = if (running) onStop else onStart,
-                    enabled = running || !state.monthlyLimitReached,
-                    modifier = Modifier
-                        .weight(0.42f)
-                        .height(52.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (running) DestructiveRed else PrimaryEmerald,
-                        contentColor = if (running) Color.White else PrimaryFg,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text(
-                        text = if (running) "Stop" else "Start",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                // Hold-to-Speak English button
-                val haptic = LocalHapticFeedback.current
-                val speakEnabled = running && selectedModeIndex != 0
-                val isHoldingSpeak = state.conversationMode == ConversationMode.SPEAK_CAPTURE
-                Box(
-                    modifier = Modifier
-                        .weight(0.58f)
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            when {
-                                !speakEnabled -> MutedDark
-                                isHoldingSpeak -> ChipAmberBg
-                                else -> SurfaceAltDark
-                            }
-                        )
-                        .border(
-                            width = if (isHoldingSpeak) 2.dp else 1.dp,
-                            color = if (isHoldingSpeak) SimpleGreen else BorderSubtle,
-                            shape = RoundedCornerShape(12.dp),
-                        )
-                        .then(
-                            if (speakEnabled) {
-                                Modifier.pointerInput(Unit) {
-                                    detectTapGestures(
-                                        onPress = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onSpeakPressed()
-                                            tryAwaitRelease()
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onSpeakReleased()
-                                        }
-                                    )
-                                }
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = when (state.conversationMode) {
-                            ConversationMode.SPEAK_CAPTURE -> "Speaking…"
-                            ConversationMode.SPEAK_PLAYBACK -> "Playing German…"
-                            ConversationMode.LISTEN -> "Hold to Speak English"
-                        },
-                        color = if (speakEnabled) TextPrimary else TextPartial,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            // Font size slider row: Aa ---- 22px
-            Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SurfaceDark)
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Aa", color = TextMuted, fontSize = 12.sp)
+                Text("Size", color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Slider(
                     value = settings.subtitleFontSizeSp,
                     onValueChange = onFontSizeChange,
                     valueRange = 16f..32f,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
-                        thumbColor = PrimaryEmerald,
-                        activeTrackColor = PrimaryEmerald,
+                        thumbColor = CardBlack,
+                        activeTrackColor = CardBlack,
                         inactiveTrackColor = MutedDark,
                     ),
                 )
                 Text(
                     text = "${settings.subtitleFontSizeSp.toInt()}sp",
-                    color = TextMuted,
+                    color = TextPrimary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        // Floating Capsule Bottom Dock (Tt | Start/Stop | Hold to Speak English)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(SurfaceDark)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(50))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Tt Font Size toggle circle
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (showTextControls) CardBlack else BgDark)
+                    .border(1.dp, BorderSubtle, CircleShape)
+                    .clickable { showTextControls = !showTextControls },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Tt",
+                    color = if (showTextControls) TextOnBlack else TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
 
-            Text(
-                text = "Raise phone volume for the other person",
-                color = TextMuted,
-                style = MaterialTheme.typography.labelSmall,
-            )
+            // Start / Stop pill
+            Button(
+                onClick = if (running) onStop else onStart,
+                enabled = running || !state.monthlyLimitReached,
+                modifier = Modifier
+                    .weight(0.42f)
+                    .height(46.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (running) DestructiveRed else CardBlack,
+                    contentColor = Color.White,
+                ),
+                shape = RoundedCornerShape(50),
+            ) {
+                Text(
+                    text = if (running) "Stop" else "Start",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            // Hold to Speak English pill
+            val haptic = LocalHapticFeedback.current
+            val speakEnabled = running && selectedModeIndex != 0
+            val isHoldingSpeak = state.conversationMode == ConversationMode.SPEAK_CAPTURE
+            Box(
+                modifier = Modifier
+                    .weight(0.58f)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        when {
+                            !speakEnabled -> BgDark
+                            isHoldingSpeak -> Color(0xFFD97706)
+                            else -> CardBlack
+                        }
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (speakEnabled) Color.Transparent else BorderSubtle,
+                        shape = RoundedCornerShape(50),
+                    )
+                    .then(
+                        if (speakEnabled) {
+                            Modifier.pointerInput(Unit) {
+                                detectTapGestures(
+                                    onPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onSpeakPressed()
+                                        tryAwaitRelease()
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onSpeakReleased()
+                                    }
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when (state.conversationMode) {
+                        ConversationMode.SPEAK_CAPTURE -> "Speaking…"
+                        ConversationMode.SPEAK_PLAYBACK -> "Playing DE…"
+                        ConversationMode.LISTEN -> "Hold to Speak EN"
+                    },
+                    color = if (speakEnabled) TextOnBlack else TextMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
         }
+
+        Text(
+            text = "Raise phone volume for the other person",
+            color = TextMuted,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
     }
 }
 

@@ -88,6 +88,14 @@ object HandsFreeArbiter {
             else if (deHits > enHits) score -= 0.08
         }
 
+        // If source and translated text are identical for a multi-letter phrase, the recognizer
+        // likely transcribed the opposite language verbatim without translating it.
+        val normSrc = lower.replace(Regex("[^a-zäöüß0-9]"), "")
+        val normTgt = candidate.translatedText.lowercase().replace(Regex("[^a-zäöüß0-9]"), "")
+        if (normSrc.length >= 6 && normSrc == normTgt) {
+            score -= 0.25
+        }
+
         return score.coerceIn(0.0, 1.35)
     }
 

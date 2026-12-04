@@ -196,15 +196,12 @@ class HandsFreeEngine(
     ): Pair<PushAudioInputStream, TranslationRecognizer> {
         val srcLang = if (direction == TranslationDirection.DE_TO_EN) "de-DE" else "en-US"
         val tgtLang = if (direction == TranslationDirection.DE_TO_EN) "en" else "de"
-        val lidList = if (direction == TranslationDirection.DE_TO_EN) "de-DE,en-US" else "en-US,de-DE"
 
         val config = SpeechTranslationConfig.fromAuthorizationToken(token.token, token.region).apply {
             speechRecognitionLanguage = srcLang
             addTargetLanguage(tgtLang)
             setProperty(PropertyId.Speech_SegmentationSilenceTimeoutMs, settings.segmentationSilenceMs.toString())
             setProperty(PropertyId.SpeechServiceResponse_OutputFormatOption, "detailed")
-            setProperty(PropertyId.SpeechServiceConnection_AutoDetectSourceLanguages, lidList)
-            setProperty(PropertyId.SpeechServiceConnection_LanguageIdMode, "AtStart")
         }
 
         val format = AudioStreamFormat.getWaveFormatPCM(SAMPLE_RATE.toLong(), 16.toShort(), 1.toShort())
@@ -220,16 +217,13 @@ class HandsFreeEngine(
 
                 val json = e.result.properties.getProperty(PropertyId.SpeechServiceResponse_JsonResult)
                 val confidence = HandsFreeArbiter.parseConfidenceFromJson(json)
-                val detected = e.result.properties
-                    .getProperty(PropertyId.SpeechServiceConnection_AutoDetectSourceLanguageResult)
-                    ?.takeIf { it.isNotBlank() }
 
                 val candidate = UtteranceCandidate(
                     direction = direction,
                     sourceText = srcText,
                     translatedText = tgtText.ifBlank { srcText },
                     confidence = confidence,
-                    detectedLang = detected,
+                    detectedLang = null,
                 )
                 onCandidateReceived(candidate)
             }
