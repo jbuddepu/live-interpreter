@@ -5,6 +5,9 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.audiofx.LoudnessEnhancer
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Shared speaker-only playback helper reused by Phase 5a (Speak) and Phase 5b (Hands-free EN->DE).
@@ -18,6 +21,43 @@ object SpeakerPlaybackHelper {
 
     fun verifySpeakerRoute(routedDevice: AudioDeviceDescriptor?): Boolean {
         return DeviceSelector.isSpeakerOutput(routedDevice)
+    }
+
+    /**
+     * Peak-normalizes and boosts 16-bit little-endian mono PCM for clear phone speaker playback
+     * across a table without affecting Bluetooth earphone volume.
+     */
+    fun boostPcm16ForSpeaker(
+        pcm: ByteArray,
+        targetPeakRatio: Double = 0.92,
+        maxGain: Double = 3.2,
+    ): ByteArray {
+        if (pcm.size < 2) return pcm
+        val sampleCount = pcm.size / 2
+        var peak = 0
+        for (i in 0 until sampleCount) {
+            val lo = pcm[i * 2].toInt() and 0xFF
+            val hi = pcm[i * 2 + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val absVal = abs(sample)
+            if (absVal > peak) peak = absVal
+        }
+        if (peak == 0) return pcm
+
+        val desiredPeak = (Short.MAX_VALUE * targetPeakRatio)
+        val gain = minOf(maxGain, desiredPeak / peak.toDouble())
+        if (gain <= 1.02) return pcm
+
+        val out = pcm.copyOf()
+        for (i in 0 until sampleCount) {
+            val lo = out[i * 2].toInt() and 0xFF
+            val hi = out[i * 2 + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val scaled = (sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            out[i * 2] = (scaled and 0xFF).toByte()
+            out[i * 2 + 1] = ((scaled ushr 8) and 0xFF).toByte()
+        }
+        return out
     }
 
     fun playGermanOnSpeaker(
@@ -63,8 +103,15 @@ object SpeakerPlaybackHelper {
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
+        var enhancer: LoudnessEnhancer? = null
         try {
             track.setPreferredDevice(speakerDevice)
+            enhancer = runCatching {
+                LoudnessEnhancer(track.audioSessionId).apply {
+                    setTargetGain(800) // +8 dB speaker clarity boost for German TTS
+                    enabled = true
+                }
+            }.getOrNull()
             track.play()
 
             val routed = waitForRoutedDevice(track)
@@ -78,14 +125,16 @@ object SpeakerPlaybackHelper {
                 return false
             }
 
+            val boostedPcm = boostPcm16ForSpeaker(pcm)
             onBeforePlay(System.currentTimeMillis())
-            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+            track.write(boostedPcm, 0, boostedPcm.size, AudioTrack.WRITE_BLOCKING)
             return true
         } catch (e: Exception) {
             AudioLogger.e("Speaker playback error", e)
             onRouteError("German route error")
             return false
         } finally {
+            runCatching { enhancer?.release() }
             runCatching {
                 track.pause()
                 track.flush()
