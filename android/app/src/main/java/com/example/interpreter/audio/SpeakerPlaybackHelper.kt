@@ -8,6 +8,8 @@ import android.media.AudioTrack
 import android.media.audiofx.LoudnessEnhancer
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Shared speaker-only playback helper reused by Phase 5a (Speak) and Phase 5b (Hands-free EN->DE).
@@ -24,36 +26,45 @@ object SpeakerPlaybackHelper {
     }
 
     /**
-     * Peak-normalizes and boosts 16-bit little-endian mono PCM for clear phone speaker playback
-     * across a table without affecting Bluetooth earphone volume.
+     * RMS-normalizes and soft-limits 16-bit little-endian mono PCM for loud, clear phone speaker
+     * playback across a table without clipping or affecting Bluetooth earphone volume.
      */
     fun boostPcm16ForSpeaker(
         pcm: ByteArray,
-        targetPeakRatio: Double = 0.92,
-        maxGain: Double = 3.2,
+        targetRmsRatio: Double = 0.28,
+        maxGain: Double = 5.0,
     ): ByteArray {
         if (pcm.size < 2) return pcm
         val sampleCount = pcm.size / 2
-        var peak = 0
+        var sumSq = 0.0
         for (i in 0 until sampleCount) {
             val lo = pcm[i * 2].toInt() and 0xFF
             val hi = pcm[i * 2 + 1].toInt()
-            val sample = (hi shl 8) or lo
-            val absVal = abs(sample)
-            if (absVal > peak) peak = absVal
+            val sample = ((hi shl 8) or lo).toDouble()
+            sumSq += sample * sample
         }
-        if (peak == 0) return pcm
+        val rms = sqrt(sumSq / sampleCount)
+        if (rms < 1.0) return pcm
 
-        val desiredPeak = (Short.MAX_VALUE * targetPeakRatio)
-        val gain = minOf(maxGain, desiredPeak / peak.toDouble())
+        val desiredRms = Short.MAX_VALUE * targetRmsRatio
+        val gain = minOf(maxGain, desiredRms / rms).coerceAtLeast(1.0)
         if (gain <= 1.02) return pcm
 
+        val knee = Short.MAX_VALUE * 0.85
+        val headroom = Short.MAX_VALUE - knee
         val out = pcm.copyOf()
         for (i in 0 until sampleCount) {
             val lo = out[i * 2].toInt() and 0xFF
             val hi = out[i * 2 + 1].toInt()
-            val sample = (hi shl 8) or lo
-            val scaled = (sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            val sample = ((hi shl 8) or lo).toDouble()
+            val amplified = sample * gain
+            val limited = if (abs(amplified) <= knee) {
+                amplified
+            } else {
+                val sign = if (amplified >= 0) 1.0 else -1.0
+                sign * (knee + headroom * tanh((abs(amplified) - knee) / headroom))
+            }
+            val scaled = limited.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
             out[i * 2] = (scaled and 0xFF).toByte()
             out[i * 2 + 1] = ((scaled ushr 8) and 0xFF).toByte()
         }
@@ -107,9 +118,10 @@ object SpeakerPlaybackHelper {
         var previousMusicVolume: Int? = null
         try {
             track.setPreferredDevice(speakerDevice)
+            track.setVolume(AudioTrack.getMaxVolume())
             enhancer = runCatching {
                 LoudnessEnhancer(track.audioSessionId).apply {
-                    setTargetGain(1000) // +10 dB speaker clarity boost for German TTS
+                    setTargetGain(1500) // +15 dB speaker boost for German TTS
                     enabled = true
                 }
             }.getOrNull()
@@ -138,6 +150,7 @@ object SpeakerPlaybackHelper {
             val boostedPcm = boostPcm16ForSpeaker(pcm)
             onBeforePlay(System.currentTimeMillis())
             track.write(boostedPcm, 0, boostedPcm.size, AudioTrack.WRITE_BLOCKING)
+            runCatching { track.stop() }
             return true
         } catch (e: Exception) {
             AudioLogger.e("Speaker playback error", e)
@@ -149,8 +162,6 @@ object SpeakerPlaybackHelper {
             }
             runCatching { enhancer?.release() }
             runCatching {
-                track.pause()
-                track.flush()
                 track.release()
             }
         }
