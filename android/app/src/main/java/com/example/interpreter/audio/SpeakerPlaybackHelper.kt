@@ -148,9 +148,17 @@ object SpeakerPlaybackHelper {
             }
 
             val boostedPcm = boostPcm16ForSpeaker(pcm)
-            onBeforePlay(System.currentTimeMillis())
+            val playStartMs = System.currentTimeMillis()
+            onBeforePlay(playStartMs)
             track.write(boostedPcm, 0, boostedPcm.size, AudioTrack.WRITE_BLOCKING)
             runCatching { track.stop() }
+            // Keep 100% volume and LoudnessEnhancer active until the kernel audio buffer finishes draining.
+            val totalDurationMs = (boostedPcm.size.toLong() * 1000L) / (SAMPLE_RATE * 2L)
+            val elapsedMs = System.currentTimeMillis() - playStartMs
+            val remainingMs = (totalDurationMs - elapsedMs + 120L).coerceAtLeast(0L)
+            if (remainingMs > 0L) {
+                runCatching { Thread.sleep(remainingMs) }
+            }
             return true
         } catch (e: Exception) {
             AudioLogger.e("Speaker playback error", e)
