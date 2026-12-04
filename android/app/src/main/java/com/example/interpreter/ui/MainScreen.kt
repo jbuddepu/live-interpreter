@@ -307,7 +307,7 @@ private fun InterpreterMainView(
 
     val chipInfo = resolveStateChip(state)
     val remMin = (state.monthlyRemainingSeconds / 60.0).coerceAtLeast(0.0)
-    val tierProgress = (remMin / 60.0).toFloat().coerceIn(0f, 1f)
+    val tierProgress = (remMin / 270.0).toFloat().coerceIn(0f, 1f)
 
     Column(modifier = modifier.background(BgDark)) {
         // Lovable-style Header
@@ -346,41 +346,11 @@ private fun InterpreterMainView(
                     )
                 }
 
-                // Free tier progress + Settings / Debug
+                // Settings / Debug buttons
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.width(116.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Free tier",
-                                color = TextMuted,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                            )
-                            Text(
-                                text = String.format(Locale.US, "%.1f / 60m", remMin),
-                                color = if (state.monthlyWarningReached) ChipAmberFg else TextMuted,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { tierProgress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = if (state.monthlyWarningReached) ChipAmberFg else PrimaryEmerald,
-                            trackColor = MutedDark,
-                        )
-                    }
-
                     OutlinedButton(
                         onClick = onOpenSettings,
                         shape = RoundedCornerShape(10.dp),
@@ -390,7 +360,7 @@ private fun InterpreterMainView(
                             contentColor = TextPrimary,
                         ),
                     ) {
-                        Text("Settings", fontSize = 12.sp)
+                        Text("Settings", fontSize = 12.sp, maxLines = 1)
                     }
                     if (BuildConfig.DEBUG) {
                         OutlinedButton(
@@ -402,31 +372,65 @@ private fun InterpreterMainView(
                                 contentColor = TextGerman,
                             ),
                         ) {
-                            Text("Debug", fontSize = 12.sp)
+                            Text("Debug", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
             }
 
-            // Subtitle header + Simple mode badge
+            // Subtitle header + Free tier progress + Simple mode badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "DE ↔ EN LIVE INTERPRETER",
-                    color = TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.4.sp,
-                )
-                if (settings.simpleEnglishEnabled) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Simple mode: subtitles only",
-                        color = SimpleGreen,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
+                        text = "DE ↔ EN LIVE INTERPRETER",
+                        color = TextMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        maxLines = 1,
+                    )
+                    if (settings.simpleEnglishEnabled) {
+                        Text(
+                            text = "Simple mode: subtitles only",
+                            color = SimpleGreen,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                Column(modifier = Modifier.width(126.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Free",
+                            color = TextMuted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = String.format(Locale.US, "%.1f/270m", remMin),
+                            color = if (state.monthlyWarningReached) ChipAmberFg else TextMuted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { tierProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = if (state.monthlyWarningReached) ChipAmberFg else PrimaryEmerald,
+                        trackColor = MutedDark,
                     )
                 }
             }
