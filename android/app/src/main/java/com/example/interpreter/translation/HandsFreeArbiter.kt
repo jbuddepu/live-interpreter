@@ -35,12 +35,16 @@ data class ArbiterDecision(
  */
 object HandsFreeArbiter {
     private val DE_STOPWORDS = setOf(
-        "der", "die", "das", "und", "ist", "nicht", "ich", "wir", "sie", "ein", "eine",
-        "ja", "nein", "danke", "bitte", "guten", "tag", "heute", "morgen", "mit", "für", "auf"
+        "der", "die", "das", "den", "dem", "des", "und", "ist", "sind", "nicht", "ich", "wir",
+        "sie", "es", "mir", "ihnen", "ein", "eine", "einen", "einem", "ja", "nein", "danke",
+        "bitte", "guten", "tag", "heute", "morgen", "mit", "für", "auf", "wie", "geht", "können",
+        "zum", "zur", "von", "zu", "haben", "sehr", "gut", "vielen", "dank", "hilfe", "nett", "bis"
     )
     private val EN_STOPWORDS = setOf(
-        "the", "is", "are", "and", "to", "you", "we", "they", "not", "yes", "no",
-        "hello", "thanks", "please", "today", "tomorrow", "with", "for", "on", "this", "that"
+        "the", "is", "are", "am", "and", "to", "you", "we", "they", "i", "not", "yes", "no",
+        "hello", "thanks", "thank", "please", "today", "tomorrow", "with", "for", "on", "this",
+        "that", "how", "doing", "very", "well", "could", "show", "way", "great", "day", "see",
+        "welcome", "problem", "sorry"
     )
 
     fun parseConfidenceFromJson(json: String?): Double {
@@ -81,11 +85,11 @@ object HandsFreeArbiter {
         val enHits = tokens.count { it in EN_STOPWORDS }
 
         if (candidate.direction == TranslationDirection.DE_TO_EN) {
-            if (deHits > enHits) score += 0.10
-            else if (enHits > deHits) score -= 0.08
+            if (deHits > enHits) score += minOf(0.28, deHits * 0.07)
+            else if (enHits > deHits) score -= minOf(0.20, enHits * 0.06)
         } else {
-            if (enHits > deHits) score += 0.10
-            else if (deHits > enHits) score -= 0.08
+            if (enHits > deHits) score += minOf(0.28, enHits * 0.07)
+            else if (deHits > enHits) score -= minOf(0.20, deHits * 0.06)
         }
 
         // If source and translated text are identical for a multi-letter phrase, the recognizer
