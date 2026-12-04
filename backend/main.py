@@ -1,9 +1,11 @@
 from collections import defaultdict, deque
 import logging
 import os
+from pathlib import Path
 import time
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse
 import httpx
 from pydantic import BaseModel, Field
 
@@ -55,6 +57,14 @@ def _enforce_app_key(x_app_key: str | None) -> None:
         return
     if not x_app_key or x_app_key.strip() != expected:
         raise HTTPException(status_code=401, detail="Invalid or missing X-App-Key")
+
+
+_INDEX_HTML = Path(__file__).parent / "static" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+async def web_app() -> FileResponse:
+    return FileResponse(_INDEX_HTML, media_type="text/html")
 
 
 @app.get("/health")

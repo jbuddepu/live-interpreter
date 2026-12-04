@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Interpreter" />
+  <title>DE ↔ EN Live Interpreter</title>
+  <script src="https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@1.40.0/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f4f4;
+      --white: #ffffff;
+      --black: #0d0d0d;
+      --border: #e2e2e2;
+      --text: #111111;
+      --muted: #6b7280;
+      --muted-dark: #9ca3af;
+      --mint: #79eb8a;
+      --green: #15803d;
+      --red: #dc2626;
+      --amber: #d97706;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      display: flex; flex-direction: column; height: 100dvh; max-width: 680px;
+      margin: 0 auto; padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .pill-btn {
+      background: var(--white); border: 1px solid var(--border); border-radius: 999px;
+      padding: 7px 14px; font-size: 12px; font-weight: 500; color: var(--text);
+      cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; }
+    .dot.live { background: #16a34a; animation: pulse 1.4s infinite; }
+    .dot.warn { background: var(--amber); }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    .mode-bar {
+      display: flex; flex: 1; background: var(--white); border: 1px solid var(--border);
+      border-radius: 999px; padding: 3px; gap: 2px;
+    }
+    .mode-tab {
+      flex: 1; border: 0; background: transparent; border-radius: 999px;
+      padding: 6px 8px; font-size: 12px; font-weight: 500; color: var(--muted); cursor: pointer;
+    }
+    .mode-tab.active { background: var(--black); color: var(--white); font-weight: 600; }
+
+    .banner {
+      border-radius: 14px; padding: 8px 12px; font-size: 12px; font-weight: 500;
+      display: none;
+    }
+    .banner.show { display: block; }
+    .banner.warn { background: #fef3c7; color: #b45309; }
+    .banner.err { background: #fee2e2; color: #b91c1c; }
+
+    .split-wrap {
+      position: relative; flex: 1; min-height: 0;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-white {
+      flex: 0.46; min-height: 0; background: var(--white); border: 1px solid var(--border);
+      border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .card-black {
+      flex: 0.54; min-height: 0; background: var(--black); color: var(--white);
+      border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .tag {
+      display: inline-block; border-radius: 999px; padding: 5px 12px;
+      font-size: 12px; font-weight: 500;
+    }
+    .tag-light { background: var(--bg); border: 1px solid var(--border); color: var(--text); }
+    .tag-dark { background: #1c1c1e; color: var(--white); }
+    .dir-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+      background: #1f2937; color: var(--muted-dark); padding: 4px 9px; border-radius: 999px;
+    }
+    .scroll-box { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .swap-btn {
+      position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
+      width: 44px; height: 44px; border-radius: 50%; background: var(--black);
+      color: var(--white); border: 3px solid var(--bg); font-size: 18px; font-weight: 700;
+      cursor: pointer; z-index: 2; display: flex; align-items: center; justify-content: center;
+    }
+
+    .size-drawer {
+      display: none; align-items: center; gap: 10px;
+      background: var(--white); border: 1px solid var(--border); border-radius: 20px; padding: 8px 14px;
+    }
+    .size-drawer.show { display: flex; }
+    .size-drawer input[type="range"] { flex: 1; accent-color: var(--black); }
+
+    .dock {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--white); border: 1px solid var(--border); border-radius: 999px; padding: 6px 8px;
+    }
+    .tt-btn {
+      width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-weight: 600; font-size: 14px; cursor: pointer;
+    }
+    .tt-btn.active { background: var(--black); color: var(--white); border-color: transparent; }
+    .start-btn {
+      flex: 0.42; height: 46px; border-radius: 999px; border: 0;
+      background: var(--black); color: var(--white); font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    .start-btn.running { background: var(--red); }
+    .speak-btn {
+      flex: 0.58; height: 46px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 600;
+      cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .speak-btn.enabled { background: var(--black); color: var(--white); border-color: transparent; }
+    .speak-btn.holding { background: var(--amber); color: var(--white); }
+
+    .hint { text-align: center; font-size: 11px; color: var(--muted); }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+      display: none; align-items: flex-end; justify-content: center; z-index: 20;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal {
+      background: var(--white); width: 100%; max-width: 680px; border-radius: 24px 24px 0 0;
+      padding: 20px; display: flex; flex-direction: column; gap: 14px; max-height: 85dvh; overflow-y: auto;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .field select, .field input[type="text"], .field input[type="password"] {
+      padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); font-size: 14px;
+    }
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="row">
+    <div class="pill-btn">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">Idle</span>
+    </div>
+    <button id="settingsBtn" class="pill-btn">Settings</button>
+  </div>
+
+  <div class="row">
+    <div class="mode-bar" role="tablist">
+      <button class="mode-tab" data-mode="listen">Listen</button>
+      <button class="mode-tab active" data-mode="speak">Speak</button>
+      <button class="mode-tab" data-mode="handsfree">Hands-Free</button>
+    </div>
+  </div>
+
+  <div id="warnBanner" class="banner warn"></div>
+  <div id="errBanner" class="banner err"></div>
+
+  <div class="split-wrap">
+    <div class="card-white">
+      <div class="row">
+        <span id="fromTag" class="tag tag-light">From · German</span>
+        <span id="simpleBadge" style="display:none; font-size:11px; color:var(--green); font-weight:600;">Simple mode</span>
+      </div>
+      <div id="sourceList" class="scroll-box">
+        <div style="color:var(--muted); font-size:18px;">Tap Start and speak German or English.</div>
+      </div>
+    </div>
+
+    <div class="card-black">
+      <div class="row">
+        <span id="toTag" class="tag tag-dark">To · English</span>
+        <span id="dirBadge" class="dir-badge" style="display:none;">DE→EN</span>
+      </div>
+      <div id="targetList" class="scroll-box">
+        <div style="color:var(--muted-dark); font-size:17px;">Drücken Sie Start und sprechen Sie Deutsch oder Englisch.</div>
+      </div>
+    </div>
+
+    <button id="swapBtn" class="swap-btn" title="Toggle Hands-Free">⇄</button>
+  </div>
+
+  <div id="sizeDrawer" class="size-drawer">
+    <span style="font-size:12px; color:var(--muted);">Size</span>
+    <input id="fontSlider" type="range" min="16" max="32" step="1" value="20" />
+    <span id="fontVal" style="font-family:monospace; font-size:12px; font-weight:600;">20px</span>
+  </div>
+
+  <div class="dock">
+    <button id="ttBtn" class="tt-btn">Tt</button>
+    <button id="startBtn" class="start-btn">Start</button>
+    <button id="speakBtn" class="speak-btn" disabled>Hold to Speak EN</button>
+  </div>
+  <div class="hint">Raise volume for the other person · Safari/Chrome HTTPS required for mic</div>
+</div>
+
+<div id="settingsModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="row">
+      <strong style="font-size:18px;">Settings</strong>
+      <button id="closeSettings" class="pill-btn">Done</button>
+    </div>
+    <div class="field">
+      <label>English Neural Voice (DE → EN)</label>
+      <select id="enVoice">
+        <option value="en-US-GuyNeural">Male · Guy (US)</option>
+        <option value="en-US-DavisNeural">Male · Davis (US)</option>
+        <option value="en-GB-RyanNeural">Male · Ryan (UK)</option>
+        <option value="en-US-JennyNeural">Female · Jenny (US)</option>
+        <option value="en-US-AriaNeural">Female · Aria (US)</option>
+        <option value="en-GB-SoniaNeural">Female · Sonia (UK)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>German Neural Voice (EN → DE)</label>
+      <select id="deVoice">
+        <option value="de-DE-KatjaNeural">Female · Katja (DE)</option>
+        <option value="de-DE-ConradNeural">Male · Conrad (DE)</option>
+      </select>
+    </div>
+    <div class="toggle-row">
+      <span>Simple-English subtitles</span>
+      <input id="simpleToggle" type="checkbox" />
+    </div>
+    <div class="field">
+      <label>App Key (optional X-App-Key)</label>
+      <input id="appKeyInput" type="password" placeholder="Leave blank if open" />
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const SpeechSDK = window.SpeechSDK;
+  const state = {
+    running: false,
+    mode: "speak", // listen | speak | handsfree
+    holdingSpeak: false,
+    fontSize: Number(localStorage.getItem("fontSize") || 20),
+    enVoice: localStorage.getItem("enVoice") || "en-US-GuyNeural",
+    deVoice: localStorage.getItem("deVoice") || "de-DE-KatjaNeural",
+    simple: localStorage.getItem("simple") === "true",
+    appKey: localStorage.getItem("appKey") || "",
+    entries: [],
+    partialSrc: "",
+    partialTgt: "",
+    token: null,
+    deRecognizer: null,
+    enRecognizer: null,
+    hfEnRecognizer: null,
+    synthesizer: null,
+    pendingDe: null,
+    pendingEn: null,
+    pairTimer: null,
+  };
+
+  const el = (id) => document.getElementById(id);
+  const DE_STOP = new Set(["der","die","das","den","dem","des","und","ist","sind","nicht","ich","wir","sie","es","mir","ihnen","ein","eine","ja","nein","danke","bitte","guten","tag","heute","morgen","mit","für","auf","wie","geht","können","zum","zur","von","zu","haben","sehr","gut","vielen","dank","hilfe","nett","bis"]);
+  const EN_STOP = new Set(["the","is","are","am","and","to","you","we","they","i","not","yes","no","hello","thanks","thank","please","today","tomorrow","with","for","on","this","that","how","doing","very","well","could","show","way","great","day","see","welcome","problem","sorry"]);
+
+  function scoreCandidate(dir, src, tgt) {
+    let score = 0.5;
+    const lower = src.toLowerCase();
+    const tokens = lower.split(/[^a-zäöüß]+/).filter(Boolean);
+    const hasUmlaut = /[äöüß]/.test(lower);
+    const deHits = tokens.filter(t => DE_STOP.has(t)).length + (hasUmlaut ? 1 : 0);
+    const enHits = tokens.filter(t => EN_STOP.has(t)).length;
+    if (dir === "DE->EN") {
+      if (deHits > enHits) score += Math.min(0.28, deHits * 0.07);
+      else if (enHits > deHits) score -= Math.min(0.20, enHits * 0.06);
+    } else {
+      if (enHits > deHits) score += Math.min(0.28, enHits * 0.07);
+      else if (deHits > enHits) score -= Math.min(0.20, deHits * 0.06);
+    }
+    const nSrc = lower.replace(/[^a-zäöüß0-9]/g, "");
+    const nTgt = tgt.toLowerCase().replace(/[^a-zäöüß0-9]/g, "");
+    if (nSrc.length >= 6 && nSrc === nTgt) score -= 0.25;
+    return Math.max(0, Math.min(1.35, score));
+  }
+
+  function setStatus(text, kind = "") {
+    el("statusText").textContent = text;
+    el("statusDot").className = "dot " + kind;
+  }
+
+  function setError(msg) {
+    const b = el("errBanner");
+    b.textContent = msg || "";
+    b.className = msg ? "banner err show" : "banner err";
+  }
+
+  function renderSubtitles() {
+    const sBox = el("sourceList");
+    const tBox = el("targetList");
+    const fs = state.fontSize;
+    el("simpleBadge").style.display = state.simple ? "inline" : "none";
+
+    if (state.entries.length === 0 && !state.partialSrc && !state.partialTgt) {
+      sBox.innerHTML = `<div style="color:var(--muted); font-size:${Math.max(15, fs * 0.88)}px;">${state.running ? "Listening..." : "Tap Start and speak German or English."}</div>`;
+      tBox.innerHTML = `<div style="color:var(--muted-dark); font-size:${Math.max(15, fs * 0.88)}px;">Drücken Sie Start und sprechen Sie Deutsch oder Englisch.</div>`;
+      el("dirBadge").style.display = "none";
+      return;
+    }
+
+    const last = state.entries[state.entries.length - 1];
+    if (last) {
+      el("fromTag").textContent = last.dir === "EN->DE" ? "From · English" : "From · German";
+      el("toTag").textContent = last.dir === "EN->DE" ? "To · German" : "To · English";
+      el("dirBadge").textContent = last.dir;
+      el("dirBadge").style.display = "inline-block";
+    }
+
+    sBox.innerHTML = state.entries.map((e, idx) => {
+      const latest = idx === state.entries.length - 1 && !state.partialSrc;
+      return `<div style="font-size:${Math.max(15, fs * 0.85)}px; color:${latest ? "var(--text)" : "var(--muted)"}; font-weight:${latest ? 500 : 400};">${escapeHtml(e.src)}</div>`;
+    }).join("") + (state.partialSrc ? `<div style="font-size:${Math.max(15, fs * 0.85)}px; color:#9ca3af; font-style:italic;">${escapeHtml(state.partialSrc)}</div>` : "");
+
+    tBox.innerHTML = state.entries.map((e, idx) => {
+      const latest = idx === state.entries.length - 1 && !state.partialTgt;
+      const simpleHtml = e.simple ? `<div style="font-size:${Math.max(14, fs * 0.78)}px; color:var(--mint); margin-top:4px;">Simple: ${escapeHtml(e.simple)}</div>` : "";
+      return `<div><div style="font-size:${fs}px; line-height:1.25; color:${latest ? "var(--white)" : "var(--muted-dark)"}; font-weight:${latest ? 600 : 400};">${escapeHtml(e.tgt)}</div>${simpleHtml}</div>`;
+    }).join("") + (state.partialTgt ? `<div style="font-size:${fs}px; color:var(--muted-dark); font-style:italic;">${escapeHtml(state.partialTgt)}</div>` : "");
+
+    sBox.scrollTop = sBox.scrollHeight;
+    tBox.scrollTop = tBox.scrollHeight;
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+  }
+
+  async function fetchToken() {
+    const headers = {};
+    if (state.appKey) headers["X-App-Key"] = state.appKey;
+    const res = await fetch("/token", { headers });
+    if (!res.ok) throw new Error(`Token HTTP ${res.status}`);
+    state.token = await res.json();
+    return state.token;
+  }
+
+  async function speakText(text, voiceName) {
+    if (!text || !state.token) return;
+    const speechConfig = SpeechSDK.SpeechConfig.fromAuthorizationToken(state.token.token, state.token.region);
+    speechConfig.speechSynthesisVoiceName = voiceName;
+    const synth = new SpeechSDK.SpeechSynthesizer(speechConfig);
+    await new Promise((resolve) => {
+      synth.speakTextAsync(text, () => { synth.close(); resolve(); }, () => { synth.close(); resolve(); });
+    });
+  }
+
+  async function maybeSimplify(text) {
+    if (!state.simple || !text) return null;
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (state.appKey) headers["X-App-Key"] = state.appKey;
+      const res = await fetch("/simplify", { method: "POST", headers, body: JSON.stringify({ text }) });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.simple_text || null;
+    } catch { return null; }
+  }
+
+  function pushEntry(dir, src, tgt, simple = null) {
+    state.entries.push({ dir, src, tgt, simple });
+    if (state.entries.length > 6) state.entries = state.entries.slice(-6);
+    state.partialSrc = "";
+    state.partialTgt = "";
+    renderSubtitles();
+  }
+
+  function createTranslationRecognizer(srcLang, tgtLang) {
+    const cfg = SpeechSDK.SpeechTranslationConfig.fromAuthorizationToken(state.token.token, state.token.region);
+    cfg.speechRecognitionLanguage = srcLang;
+    cfg.addTargetLanguage(tgtLang);
+    cfg.setProperty(SpeechSDK.PropertyId.Speech_SegmentationSilenceTimeoutMs, "350");
+    const audioCfg = SpeechSDK.AudioConfig.fromDefaultMicrophoneInput();
+    return new SpeechSDK.TranslationRecognizer(cfg, audioCfg);
+  }
+
+  async function startSession() {
+    if (!window.isSecureContext) {
+      setError("Microphone requires HTTPS on iPhone/mobile (use localhost on Mac or an HTTPS tunnel for iPhone).");
+      return;
+    }
+    if (!SpeechSDK) {
+      setError("Azure Speech JS SDK failed to load. Check internet connection.");
+      return;
+    }
+    try {
+      setError("");
+      setStatus("Connecting...", "warn");
+      await fetchToken();
+      await startDeRecognizer();
+      if (state.mode === "handsfree") {
+        await startHfEnRecognizer();
+      }
+      state.running = true;
+      el("startBtn").textContent = "Stop";
+      el("startBtn").classList.add("running");
+      updateSpeakButton();
+      setStatus("Listening", "live");
+      renderSubtitles();
+    } catch (e) {
+      setError(e.message || String(e));
+      await stopSession();
+    }
+  }
+
+  async function startDeRecognizer() {
+    const rec = createTranslationRecognizer("de-DE", "en");
+    rec.recognizing = (_, e) => {
+      if (state.holdingSpeak) return;
+      state.partialSrc = e.result.text || "";
+      state.partialTgt = e.result.translations.get("en") || "";
+      renderSubtitles();
+    };
+    rec.recognized = async (_, e) => {
+      if (state.holdingSpeak) return;
+      const src = (e.result.text || "").trim();
+      const tgt = (e.result.translations.get("en") || "").trim();
+      if (!src || !tgt) return;
+      if (state.mode === "handsfree") {
+        handleHandsFreeCandidate({ dir: "DE->EN", src, tgt });
+      } else {
+        const simple = await maybeSimplify(tgt);
+        pushEntry("DE->EN", src, tgt, simple);
+        await speakText(tgt, state.enVoice);
+      }
+    };
+    await new Promise((res, rej) => rec.startContinuousRecognitionAsync(res, rej));
+    state.deRecognizer = rec;
+  }
+
+  async function startHfEnRecognizer() {
+    const rec = createTranslationRecognizer("en-US", "de");
+    rec.recognized = async (_, e) => {
+      const src = (e.result.text || "").trim();
+      const tgt = (e.result.translations.get("de") || "").trim();
+      if (!src || !tgt) return;
+      handleHandsFreeCandidate({ dir: "EN->DE", src, tgt });
+    };
+    await new Promise((res, rej) => rec.startContinuousRecognitionAsync(res, rej));
+    state.hfEnRecognizer = rec;
+  }
+
+  function handleHandsFreeCandidate(cand) {
+    if (cand.dir === "DE->EN") state.pendingDe = cand;
+    else state.pendingEn = cand;
+    if (state.pendingDe && state.pendingEn) {
+      clearTimeout(state.pairTimer);
+      resolvePair();
+    } else if (!state.pairTimer) {
+      state.pairTimer = setTimeout(resolvePair, 700);
+    }
+  }
+
+  async function resolvePair() {
+    state.pairTimer = null;
+    const de = state.pendingDe;
+    const en = state.pendingEn;
+    state.pendingDe = null;
+    state.pendingEn = null;
+    if (!de && !en) return;
+    let winner = null;
+    if (de && !en) winner = de;
+    else if (en && !de) winner = en;
+    else {
+      const sDe = scoreCandidate("DE->EN", de.src, de.tgt);
+      const sEn = scoreCandidate("EN->DE", en.src, en.tgt);
+      if (Math.abs(sDe - sEn) < 0.08) {
+        pushEntry("unclear", de.src, "Audio unclear — please repeat");
+        return;
+      }
+      winner = sDe > sEn ? de : en;
+    }
+    const simple = winner.dir === "DE->EN" ? await maybeSimplify(winner.tgt) : null;
+    pushEntry(winner.dir, winner.src, winner.tgt, simple);
+    await speakText(winner.tgt, winner.dir === "DE->EN" ? state.enVoice : state.deVoice);
+  }
+
+  async function stopRecognizer(rec) {
+    if (!rec) return;
+    await new Promise((res) => rec.stopContinuousRecognitionAsync(() => { rec.close(); res(); }, () => { rec.close(); res(); }));
+  }
+
+  async function stopSession() {
+    state.running = false;
+    state.holdingSpeak = false;
+    clearTimeout(state.pairTimer);
+    await stopRecognizer(state.deRecognizer); state.deRecognizer = null;
+    await stopRecognizer(state.hfEnRecognizer); state.hfEnRecognizer = null;
+    await stopRecognizer(state.enRecognizer); state.enRecognizer = null;
+    el("startBtn").textContent = "Start";
+    el("startBtn").classList.remove("running");
+    updateSpeakButton();
+    setStatus("Idle", "");
+    renderSubtitles();
+  }
+
+  function updateSpeakButton() {
+    const btn = el("speakBtn");
+    const enabled = state.running && state.mode !== "listen";
+    btn.disabled = !enabled;
+    btn.className = "speak-btn" + (enabled ? " enabled" : "") + (state.holdingSpeak ? " holding" : "");
+    btn.textContent = state.holdingSpeak ? "Speaking…" : "Hold to Speak EN";
+  }
+
+  async function onSpeakDown() {
+    if (!state.running || state.mode === "listen" || state.holdingSpeak) return;
+    state.holdingSpeak = true;
+    updateSpeakButton();
+    setStatus("Speaking EN...", "warn");
+    await stopRecognizer(state.deRecognizer); state.deRecognizer = null;
+    const rec = createTranslationRecognizer("en-US", "de");
+    rec.recognized = async (_, e) => {
+      const src = (e.result.text || "").trim();
+      const tgt = (e.result.translations.get("de") || "").trim();
+      if (!src || !tgt) return;
+      pushEntry("EN->DE", src, tgt);
+      await speakText(tgt, state.deVoice);
+    };
+    await new Promise((res, rej) => rec.startContinuousRecognitionAsync(res, rej));
+    state.enRecognizer = rec;
+  }
+
+  async function onSpeakUp() {
+    if (!state.holdingSpeak) return;
+    state.holdingSpeak = false;
+    updateSpeakButton();
+    await stopRecognizer(state.enRecognizer); state.enRecognizer = null;
+    if (state.running) {
+      setStatus("Listening", "live");
+      await startDeRecognizer();
+    }
+  }
+
+  // Event bindings
+  el("startBtn").onclick = () => state.running ? stopSession() : startSession();
+  el("ttBtn").onclick = () => {
+    const show = !el("sizeDrawer").classList.contains("show");
+    el("sizeDrawer").classList.toggle("show", show);
+    el("ttBtn").classList.toggle("active", show);
+  };
+  el("fontSlider").value = state.fontSize;
+  el("fontVal").textContent = state.fontSize + "px";
+  el("fontSlider").oninput = (e) => {
+    state.fontSize = Number(e.target.value);
+    localStorage.setItem("fontSize", state.fontSize);
+    el("fontVal").textContent = state.fontSize + "px";
+    renderSubtitles();
+  };
+
+  document.querySelectorAll(".mode-tab").forEach(btn => {
+    btn.onclick = async () => {
+      state.mode = btn.dataset.mode;
+      document.querySelectorAll(".mode-tab").forEach(b => b.classList.toggle("active", b === btn));
+      updateSpeakButton();
+      if (state.running) {
+        await stopSession();
+        await startSession();
+      }
+    };
+  });
+  el("swapBtn").onclick = () => {
+    const target = state.mode === "handsfree" ? "speak" : "handsfree";
+    document.querySelector(`.mode-tab[data-mode="${target}"]`).click();
+  };
+
+  const sBtn = el("speakBtn");
+  sBtn.addEventListener("pointerdown", onSpeakDown);
+  sBtn.addEventListener("pointerup", onSpeakUp);
+  sBtn.addEventListener("pointercancel", onSpeakUp);
+
+  el("settingsBtn").onclick = () => {
+    el("enVoice").value = state.enVoice;
+    el("deVoice").value = state.deVoice;
+    el("simpleToggle").checked = state.simple;
+    el("appKeyInput").value = state.appKey;
+    el("settingsModal").classList.add("show");
+  };
+  el("closeSettings").onclick = () => {
+    state.enVoice = el("enVoice").value;
+    state.deVoice = el("deVoice").value;
+    state.simple = el("simpleToggle").checked;
+    state.appKey = el("appKeyInput").value.trim();
+    localStorage.setItem("enVoice", state.enVoice);
+    localStorage.setItem("deVoice", state.deVoice);
+    localStorage.setItem("simple", state.simple);
+    localStorage.setItem("appKey", state.appKey);
+    el("settingsModal").classList.remove("show");
+    renderSubtitles();
+  };
+
+  renderSubtitles();
+})();
+</script>
+</body>
+</html>
