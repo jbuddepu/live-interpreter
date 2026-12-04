@@ -1,0 +1,29 @@
+# Gradle & Android
+.gradle/
+**/build/
+local.properties
+**/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+keystore.properties
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+captures/
+.cxx/
+.kotlin/
+
+# Backend & Secrets
+.env
+**/.env
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
