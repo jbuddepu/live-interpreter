@@ -99,7 +99,7 @@ object SpeakerPlaybackHelper {
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
@@ -138,13 +138,13 @@ object SpeakerPlaybackHelper {
                 return false
             }
 
-            // Route is verified as TYPE_BUILTIN_SPEAKER: temporarily set speaker volume to 100%
-            // for this utterance and restore previous level afterwards.
-            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            // Route is verified as TYPE_BUILTIN_SPEAKER using USAGE_ALARM (independent of A2DP
+            // STREAM_MUSIC volume, which stays locked to Bluetooth when earbuds are connected).
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val curVol = audioManager.getStreamVolume(AudioManager.STREAM_ALARM)
             if (curVol < maxVol) {
                 previousMusicVolume = curVol
-                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0) }
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVol, 0) }
             }
 
             val boostedPcm = boostPcm16ForSpeaker(pcm)
@@ -166,7 +166,7 @@ object SpeakerPlaybackHelper {
             return false
         } finally {
             previousMusicVolume?.let { prev ->
-                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, prev, 0) }
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0) }
             }
             runCatching { enhancer?.release() }
             runCatching {
