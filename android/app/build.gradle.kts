@@ -13,6 +13,8 @@ val localProps = Properties().apply {
     }
 }
 val appApiKey = (localProps.getProperty("APP_API_KEY") ?: "").replace("\"", "\\\"")
+val azureSpeechKey = (localProps.getProperty("AZURE_SPEECH_KEY") ?: "").replace("\"", "\\\"")
+val azureSpeechRegion = (localProps.getProperty("AZURE_SPEECH_REGION") ?: "").replace("\"", "\\\"")
 val releaseBackendUrl = (localProps.getProperty("RELEASE_BACKEND_URL") ?: "https://interpreter-backend.azurecontainerapps.io")
     .replace("\"", "\\\"")
 
@@ -27,6 +29,8 @@ android {
         versionCode = 1
         versionName = "1.0"
         buildConfigField("String", "APP_API_KEY", "\"$appApiKey\"")
+        buildConfigField("String", "AZURE_SPEECH_KEY", "\"$azureSpeechKey\"")
+        buildConfigField("String", "AZURE_SPEECH_REGION", "\"$azureSpeechRegion\"")
     }
 
     buildTypes {
