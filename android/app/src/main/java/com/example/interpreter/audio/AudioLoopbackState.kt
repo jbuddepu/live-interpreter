@@ -62,6 +62,9 @@ data class AudioLoopbackState(
     val isPlayingGermanOnSpeaker: Boolean = false,
     val speakStatusMessage: String? = null,
     val lastEnToDeLatencyMs: Long? = null,
+    // Phase 5b hands-free mode
+    val handsFreeActive: Boolean = false,
+    val lastArbiterDebug: String? = null,
 ) {
     val isActiveOrPaused: Boolean
         get() = status != PipelineStatus.STOPPED

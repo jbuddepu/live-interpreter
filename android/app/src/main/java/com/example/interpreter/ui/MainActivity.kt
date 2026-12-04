@@ -145,7 +145,8 @@ class MainActivity : ComponentActivity() {
             val loops = intent.getIntExtra("test_loops", 1)
             val sil = intent.getIntExtra("test_silence_ms", -1)
             val simple = if (intent.hasExtra("test_simple_en")) intent.getBooleanExtra("test_simple_en", false) else null
-            startLoopbackService(wav, loops, sil, simple)
+            val handsFree = if (intent.hasExtra("test_hands_free")) intent.getBooleanExtra("test_hands_free", false) else null
+            startLoopbackService(wav, loops, sil, simple, handsFree)
         }
     }
 
@@ -272,6 +273,7 @@ class MainActivity : ComponentActivity() {
         loops: Int,
         overrideSilenceMs: Int = -1,
         overrideSimpleEn: Boolean? = null,
+        overrideHandsFree: Boolean? = null,
     ) {
         if (!hasCoreAudioPermissions()) {
             updatePermissionState()
@@ -288,6 +290,9 @@ class MainActivity : ComponentActivity() {
             }
             if (BuildConfig.DEBUG && overrideSimpleEn != null) {
                 putExtra(AudioLoopbackService.EXTRA_TEST_SIMPLE_EN, overrideSimpleEn)
+            }
+            if (BuildConfig.DEBUG && overrideHandsFree != null) {
+                putExtra(AudioLoopbackService.EXTRA_TEST_HANDS_FREE, overrideHandsFree)
             }
         }
         ContextCompat.startForegroundService(this, intent)

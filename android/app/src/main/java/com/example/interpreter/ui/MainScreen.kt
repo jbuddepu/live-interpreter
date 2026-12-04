@@ -408,6 +408,14 @@ private fun InterpreterMainView(
                             ),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        if (entry.directionLabel != null) {
+                            Text(
+                                text = entry.directionLabel,
+                                color = if (entry.directionLabel == "unclear") ChipRedFg else ChipAmberFg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         if (entry.isUserEnglish) {
                             Text(
                                 text = "You (EN): ${entry.english}",
@@ -612,6 +620,7 @@ private fun VoiceAndAppSettingsScreen(
     var vadThreshold by remember(initial) { mutableStateOf(initial.vadRmsThreshold) }
     var fontSizeSp by remember(initial) { mutableStateOf(initial.subtitleFontSizeSp) }
     var simpleEnglish by remember(initial) { mutableStateOf(initial.simpleEnglishEnabled) }
+    var handsFree by remember(initial) { mutableStateOf(initial.handsFreeEnabled) }
 
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
@@ -690,6 +699,21 @@ private fun VoiceAndAppSettingsScreen(
             }
         }
 
+        // Hands-free Two-Way Mode toggle (default OFF)
+        Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Hands-Free Two-Way Mode", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("Dual DE<->EN recognizers + arbiter (2x quota, 4h limit)", color = TextGerman, style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(checked = handsFree, onCheckedChange = { handsFree = it })
+            }
+        }
+
         // Debug Tuning fields (Debug builds only)
         if (BuildConfig.DEBUG) {
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark)) {
@@ -744,6 +768,7 @@ private fun VoiceAndAppSettingsScreen(
                             vadRmsThreshold = vadThreshold,
                             subtitleFontSizeSp = fontSizeSp,
                             simpleEnglishEnabled = simpleEnglish,
+                            handsFreeEnabled = handsFree,
                         )
                     )
                 },
@@ -813,6 +838,9 @@ private fun DebugDiagnosticsScreen(
                     progress = { state.rmsLevel.coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                 )
+                state.lastArbiterDebug?.let { arb ->
+                    Text("Arbiter: $arb", color = ChipAmberFg, style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
 

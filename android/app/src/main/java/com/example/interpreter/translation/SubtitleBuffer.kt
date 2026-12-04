@@ -6,6 +6,7 @@ data class SubtitleEntry(
     val english: String,
     val simpleEnglish: String? = null,
     val isUserEnglish: Boolean = false,
+    val directionLabel: String? = null,
 )
 
 /**
@@ -18,12 +19,18 @@ class SubtitleBuffer(
     private var nextId = 1L
 
     @Synchronized
-    fun addFinal(german: String, english: String, isUserEnglish: Boolean = false): SubtitleEntry {
+    fun addFinal(
+        german: String,
+        english: String,
+        isUserEnglish: Boolean = false,
+        directionLabel: String? = null,
+    ): SubtitleEntry {
         val entry = SubtitleEntry(
             id = nextId++,
             german = german.trim(),
             english = english.trim(),
             isUserEnglish = isUserEnglish,
+            directionLabel = directionLabel,
         )
         entries.add(entry)
         while (entries.size > maxLines) {

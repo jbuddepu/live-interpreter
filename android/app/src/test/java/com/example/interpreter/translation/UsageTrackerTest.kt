@@ -41,4 +41,26 @@ class UsageTrackerTest {
         assertTrue(tracker2.isLimitReached())
         assertEquals(0L, tracker2.getRemainingSeconds())
     }
+
+    @Test
+    fun `hands free doubles quota consumption and enforces 3h warn and 4h hard stop`() {
+        val backingStore = InMemoryUsageStore()
+        val tracker = UsageTracker(backingStore) { "2026-12" }
+
+        // Push 5,400 s of wall-clock audio at 2x multiplier = 10,800 s (3.0 h)
+        for (i in 0 until 5_400) {
+            tracker.addAudioSamples(16_000, multiplier = 2)
+        }
+        assertEquals(10_800L, tracker.getUsedSeconds())
+        assertTrue(tracker.isWarningReached(handsFreeMode = true))
+        assertFalse(tracker.isLimitReached(handsFreeMode = true))
+        assertEquals(3_600L, tracker.getRemainingSeconds(handsFreeMode = true))
+
+        // Push another 1,800 s at 2x = 14,400 s (4.0 h)
+        for (i in 0 until 1_800) {
+            tracker.addAudioSamples(16_000, multiplier = 2)
+        }
+        assertTrue(tracker.isLimitReached(handsFreeMode = true))
+        assertEquals(0L, tracker.getRemainingSeconds(handsFreeMode = true))
+    }
 }

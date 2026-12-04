@@ -41,17 +41,24 @@ class UsageTracker(
         return store.getLong(keyForCurrentMonth(), 0L)
     }
 
-    fun getRemainingSeconds(): Long {
-        return (HARD_LIMIT_SECONDS - getUsedSeconds()).coerceAtLeast(0L)
+    fun getRemainingSeconds(handsFreeMode: Boolean = false): Long {
+        val limit = if (handsFreeMode) HANDS_FREE_HARD_LIMIT_SECONDS else HARD_LIMIT_SECONDS
+        return (limit - getUsedSeconds()).coerceAtLeast(0L)
     }
 
-    fun isWarningReached(): Boolean = getUsedSeconds() >= WARNING_LIMIT_SECONDS
+    fun isWarningReached(handsFreeMode: Boolean = false): Boolean {
+        val warn = if (handsFreeMode) HANDS_FREE_WARNING_SECONDS else WARNING_LIMIT_SECONDS
+        return getUsedSeconds() >= warn
+    }
 
-    fun isLimitReached(): Boolean = getUsedSeconds() >= HARD_LIMIT_SECONDS
+    fun isLimitReached(handsFreeMode: Boolean = false): Boolean {
+        val limit = if (handsFreeMode) HANDS_FREE_HARD_LIMIT_SECONDS else HARD_LIMIT_SECONDS
+        return getUsedSeconds() >= limit
+    }
 
-    fun addAudioSamples(sampleCount: Int, sampleRateHz: Int = 16_000): Long {
+    fun addAudioSamples(sampleCount: Int, sampleRateHz: Int = 16_000, multiplier: Int = 1): Long {
         if (sampleCount <= 0) return getUsedSeconds()
-        accumulatedFractionSec += sampleCount.toDouble() / sampleRateHz.toDouble()
+        accumulatedFractionSec += (sampleCount.toDouble() * multiplier.coerceAtLeast(1)) / sampleRateHz.toDouble()
         val wholeSeconds = accumulatedFractionSec.toLong()
         if (wholeSeconds >= 1L) {
             accumulatedFractionSec -= wholeSeconds.toDouble()
@@ -66,7 +73,9 @@ class UsageTracker(
     private fun keyForCurrentMonth(): String = "usage_sec_${currentMonthKey()}"
 
     companion object {
-        const val WARNING_LIMIT_SECONDS: Long = 14_400L // 4.0 hours
-        const val HARD_LIMIT_SECONDS: Long = 16_200L    // 4.5 hours (F0 free tier limit is 5 h/month)
+        const val WARNING_LIMIT_SECONDS: Long = 14_400L          // 4.0 hours
+        const val HARD_LIMIT_SECONDS: Long = 16_200L             // 4.5 hours
+        const val HANDS_FREE_WARNING_SECONDS: Long = 10_800L     // 3.0 hours effective
+        const val HANDS_FREE_HARD_LIMIT_SECONDS: Long = 14_400L  // 4.0 hours effective
     }
 }

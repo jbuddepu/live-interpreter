@@ -30,10 +30,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.interpreter.BuildConfig
+import com.example.interpreter.translation.ArbiterDecision
 import com.example.interpreter.translation.AudioJitterQueue
 import com.example.interpreter.translation.AzureTranslationEngine
 import com.example.interpreter.translation.ConversationMode
 import com.example.interpreter.translation.ConversationModeStateMachine
+import com.example.interpreter.translation.HandsFreeCallbacks
+import com.example.interpreter.translation.HandsFreeEngine
 import com.example.interpreter.translation.LatencyTracker
 import com.example.interpreter.translation.PlaybackSpeedController
 import com.example.interpreter.translation.RecognizerStatus
@@ -44,8 +47,10 @@ import com.example.interpreter.translation.SpeakCallbacks
 import com.example.interpreter.translation.SpeakTranslationEngine
 import com.example.interpreter.translation.SubtitleBuffer
 import com.example.interpreter.translation.TranslationCallbacks
+import com.example.interpreter.translation.TranslationDirection
 import com.example.interpreter.translation.TranslationSettings
 import com.example.interpreter.translation.UsageTracker
+import com.example.interpreter.translation.UtteranceCandidate
 import com.example.interpreter.translation.WavFileFeeder
 import com.example.interpreter.ui.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +77,7 @@ class AudioLoopbackService : Service() {
     private lateinit var sessionReportWriter: SessionReportWriter
     private lateinit var translationEngine: AzureTranslationEngine
     private lateinit var speakEngine: SpeakTranslationEngine
+    private lateinit var handsFreeEngine: HandsFreeEngine
     private val conversationSm = ConversationModeStateMachine()
     private val speedController = PlaybackSpeedController()
     private val subtitleBuffer = SubtitleBuffer(maxLines = 6)
@@ -316,6 +322,128 @@ class AudioLoopbackService : Service() {
         }
     }
 
+    private val handsFreeCallbacks = object : HandsFreeCallbacks {
+        override fun onTokenStatus(ok: Boolean, message: String) {
+            _state.update { it.copy(tokenOk = ok, tokenStatusText = message) }
+        }
+
+        override fun onRecognizerStatus(status: RecognizerStatus, errorDetail: String?) {
+            _state.update { it.copy(recognizerStatus = status, recognizerErrorDetail = errorDetail) }
+        }
+
+        override fun onHandsFreeDecision(
+            decision: ArbiterDecision,
+            synthLatencyMs: Long?,
+            direction: TranslationDirection?,
+        ) {
+            val debugText = if (decision.isUnclear || decision.winner == null) {
+                "unclear (${decision.reason}, DE=${"%.2f".format(decision.scoreDe)}, EN=${"%.2f".format(decision.scoreEn)})"
+            } else {
+                "${decision.winner.direction.label} (${decision.reason}, DE=${"%.2f".format(decision.scoreDe)}, EN=${"%.2f".format(decision.scoreEn)}, synth=${synthLatencyMs ?: 0}ms)"
+            }
+            if (decision.isUnclear || decision.winner == null) {
+                subtitleBuffer.addFinal(german = "", english = "unclear", directionLabel = "unclear")
+            } else if (direction == TranslationDirection.DE_TO_EN) {
+                subtitleBuffer.addFinal(
+                    german = decision.winner.sourceText,
+                    english = decision.winner.translatedText,
+                    isUserEnglish = false,
+                    directionLabel = "DE->EN",
+                )
+            } else {
+                subtitleBuffer.addFinal(
+                    german = decision.winner.translatedText,
+                    english = decision.winner.sourceText,
+                    isUserEnglish = true,
+                    directionLabel = "EN->DE",
+                )
+            }
+            _state.update {
+                it.copy(
+                    subtitleEntries = subtitleBuffer.snapshot(),
+                    lastArbiterDebug = debugText,
+                )
+            }
+        }
+
+        override fun onHandsFreeGermanAudio(pcm16: ByteArray, winner: UtteranceCandidate, synthLatencyMs: Long) {
+            // Reuse 5a half-duplex gate + speaker route guard: flush English queue, gate mic + 300ms tail.
+            jitterQueue.flush()
+            synchronized(audioLock) {
+                try {
+                    audioTrack?.pause()
+                    audioTrack?.flush()
+                } catch (_: Exception) {
+                }
+            }
+            conversationSm.onSpeakPressed()
+            conversationSm.onSpeakReleased(System.currentTimeMillis() + 500L)
+            _state.update {
+                it.copy(
+                    conversationMode = ConversationMode.SPEAK_PLAYBACK,
+                    isPlayingGermanOnSpeaker = true,
+                    queueDepthMs = 0L,
+                )
+            }
+
+            SpeakerPlaybackHelper.playGermanOnSpeaker(
+                audioManager = audioManager,
+                pcm = pcm16,
+                onBeforePlay = { firstAudioMs ->
+                    latencyTracker.recordEnToDeLatency(
+                        buttonReleaseMs = winner.timestampMs,
+                        firstAudioMs = firstAudioMs,
+                        englishText = winner.sourceText,
+                        germanText = winner.translatedText,
+                    )
+                },
+                onRouteError = { err ->
+                    _state.update { it.copy(speakStatusMessage = err) }
+                },
+            )
+
+            conversationSm.onPlaybackFinished()
+            synchronized(audioLock) {
+                if (keepRunning && !isPausedByBluetooth && !isPausedByFocus) {
+                    runCatching { audioTrack?.play() }
+                }
+            }
+            _state.update {
+                it.copy(
+                    conversationMode = ConversationMode.LISTEN,
+                    isPlayingGermanOnSpeaker = false,
+                )
+            }
+        }
+
+        override fun onUsageUpdated(
+            usedSeconds: Long,
+            remainingSeconds: Long,
+            warningReached: Boolean,
+            limitReached: Boolean,
+        ) {
+            _state.update {
+                it.copy(
+                    monthlyUsedSeconds = usedSeconds,
+                    monthlyRemainingSeconds = remainingSeconds,
+                    monthlyWarningReached = warningReached,
+                    monthlyLimitReached = limitReached,
+                )
+            }
+        }
+
+        override fun onNetworkDisconnected() {
+            jitterQueue.flush()
+            synchronized(audioLock) {
+                runCatching {
+                    audioTrack?.pause()
+                    audioTrack?.flush()
+                }
+            }
+            _state.update { it.copy(queueDepthMs = 0L) }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -332,6 +460,12 @@ class AudioLoopbackService : Service() {
         speakEngine = SpeakTranslationEngine(
             usageTracker = usageTracker,
             callbacks = speakCallbacks,
+        )
+        handsFreeEngine = HandsFreeEngine(
+            jitterQueue = jitterQueue,
+            latencyTracker = latencyTracker,
+            usageTracker = usageTracker,
+            callbacks = handsFreeCallbacks,
         )
 
         _state.update {
@@ -381,6 +515,11 @@ class AudioLoopbackService : Service() {
                 } else {
                     null
                 }
+                val overrideHandsFree = if (BuildConfig.DEBUG && intent.hasExtra(EXTRA_TEST_HANDS_FREE)) {
+                    intent.getBooleanExtra(EXTRA_TEST_HANDS_FREE, false)
+                } else {
+                    null
+                }
                 val wavFile = wavName?.takeIf { it.isNotBlank() }?.let { File(filesDir, it) }
 
                 ServiceCompat.startForeground(
@@ -393,7 +532,7 @@ class AudioLoopbackService : Service() {
                         0
                     }
                 )
-                startPipeline(wavFile, loops, overrideSilenceMs, overrideSimpleEn)
+                startPipeline(wavFile, loops, overrideSilenceMs, overrideSimpleEn, overrideHandsFree)
             }
         }
         return START_NOT_STICKY
@@ -592,6 +731,7 @@ class AudioLoopbackService : Service() {
         testLoops: Int,
         overrideSilenceMs: Int = -1,
         overrideSimpleEn: Boolean? = null,
+        overrideHandsFree: Boolean? = null,
     ) {
         if (keepRunning) {
             AudioLogger.i("Pipeline already running")
@@ -661,6 +801,7 @@ class AudioLoopbackService : Service() {
         val settings = loaded.copy(
             segmentationSilenceMs = if (overrideSilenceMs > 0) overrideSilenceMs else loaded.segmentationSilenceMs,
             simpleEnglishEnabled = overrideSimpleEn ?: loaded.simpleEnglishEnabled,
+            handsFreeEnabled = overrideHandsFree ?: loaded.handsFreeEnabled,
         )
         activeSettings = settings
         vadRmsThreshold = settings.vadRmsThreshold
@@ -692,7 +833,12 @@ class AudioLoopbackService : Service() {
             null
         }
 
-        if (!translationEngine.start(settings, customSessionId)) {
+        val startedEngine = if (settings.handsFreeEnabled) {
+            handsFreeEngine.start(settings, customSessionId)
+        } else {
+            translationEngine.start(settings, customSessionId)
+        }
+        if (!startedEngine) {
             synchronized(audioLock) { releaseAudioHardwareLocked() }
             abandonAudioFocus()
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -712,11 +858,18 @@ class AudioLoopbackService : Service() {
                 activePlaybackSpeed = initialSpeed,
                 isFileTestActive = isFileMode,
                 activeFileTestName = if (isFileMode) testWavFile?.name else null,
+                handsFreeActive = settings.handsFreeEnabled,
             )
         }
-        val modePrefix = if (isFileMode) "FileTest(${testWavFile?.name})" else "Live DE->EN"
+        val modePrefix = when {
+            isFileMode -> "FileTest(${testWavFile?.name})"
+            settings.handsFreeEnabled -> "Hands-Free DE<->EN"
+            else -> "Live DE->EN"
+        }
         updateNotification("$modePrefix: -> ${btSelection.transport.label}")
-        speakEngine.preWarm(settings)
+        if (!settings.handsFreeEnabled) {
+            speakEngine.preWarm(settings)
+        }
         startWorkerThreads(isFileMode)
     }
 
@@ -988,8 +1141,14 @@ class AudioLoopbackService : Service() {
                     isPaused = { isPausedByBluetooth || isPausedByFocus },
                     onChunk = { samples, count ->
                         val rms = computeRms(samples, count)
-                        latencyTracker.recordSpeechActivity(rms, vadRmsThreshold)
-                        translationEngine.pushMicAudio(samples, count)
+                        if (conversationSm.shouldPushToListen()) {
+                            latencyTracker.recordSpeechActivity(rms, vadRmsThreshold)
+                            if (activeSettings.handsFreeEnabled) {
+                                handsFreeEngine.pushMicAudio(samples, count)
+                            } else {
+                                translationEngine.pushMicAudio(samples, count)
+                            }
+                        }
                         _state.update {
                             it.copy(
                                 rmsLevel = rms,
@@ -1050,7 +1209,11 @@ class AudioLoopbackService : Service() {
                         speakEngine.pushAudio(pcmBuffer, read)
                     } else if (conversationSm.shouldPushToListen()) {
                         latencyTracker.recordSpeechActivity(rms, vadRmsThreshold)
-                        translationEngine.pushMicAudio(pcmBuffer, read)
+                        if (activeSettings.handsFreeEnabled) {
+                            handsFreeEngine.pushMicAudio(pcmBuffer, read)
+                        } else {
+                            translationEngine.pushMicAudio(pcmBuffer, read)
+                        }
                     }
 
                     val nowNs = System.nanoTime()
@@ -1208,6 +1371,7 @@ class AudioLoopbackService : Service() {
 
         jitterQueue.flush()
         translationEngine.stop()
+        handsFreeEngine.stop()
         speakEngine.shutdown()
         conversationSm.reset()
         speedController.resetToUserSpeed()
@@ -1258,6 +1422,7 @@ class AudioLoopbackService : Service() {
                 englishPartial = "",
                 isFileTestActive = false,
                 activeFileTestName = null,
+                handsFreeActive = false,
                 conversationMode = ConversationMode.LISTEN,
                 isPlayingGermanOnSpeaker = false,
                 speakStatusMessage = null,
@@ -1362,6 +1527,7 @@ class AudioLoopbackService : Service() {
         const val EXTRA_TEST_WAV_LOOPS = "extra_test_wav_loops"
         const val EXTRA_TEST_SILENCE_MS = "extra_test_silence_ms"
         const val EXTRA_TEST_SIMPLE_EN = "extra_test_simple_en"
+        const val EXTRA_TEST_HANDS_FREE = "extra_test_hands_free"
 
         private const val CHANNEL_ID = "interpreter_audio_channel"
         private const val NOTIFICATION_ID = 1001

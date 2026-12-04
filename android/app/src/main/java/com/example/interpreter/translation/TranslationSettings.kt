@@ -57,6 +57,7 @@ data class TranslationSettings(
     val vadRmsThreshold: Float = 0.025f,
     val subtitleFontSizeSp: Float = 22f,
     val simpleEnglishEnabled: Boolean = false,
+    val handsFreeEnabled: Boolean = false,
     val onboardingCompleted: Boolean = false,
 ) {
     companion object {
@@ -71,6 +72,7 @@ data class TranslationSettings(
         private val KEY_VAD_RMS = floatPreferencesKey("vad_rms_threshold")
         private val KEY_FONT_SP = floatPreferencesKey("subtitle_font_sp")
         private val KEY_SIMPLE_EN = booleanPreferencesKey("simple_english_enabled")
+        private val KEY_HANDS_FREE = booleanPreferencesKey("hands_free_enabled")
         private val KEY_ONBOARDED = booleanPreferencesKey("onboarding_completed")
 
         fun fromMap(values: Map<String, Any?>, defaultUrl: String = BuildConfig.DEFAULT_BACKEND_URL): TranslationSettings {
@@ -83,6 +85,7 @@ data class TranslationSettings(
             val vad = (values[KEY_VAD_RMS.name] as? Float ?: 0.025f).coerceIn(0.005f, 0.25f)
             val fontSp = (values[KEY_FONT_SP.name] as? Float ?: 22f).coerceIn(16f, 32f)
             val simple = values[KEY_SIMPLE_EN.name] as? Boolean ?: false
+            val handsFree = values[KEY_HANDS_FREE.name] as? Boolean ?: false
             val onboarded = values[KEY_ONBOARDED.name] as? Boolean ?: false
             return TranslationSettings(
                 backendBaseUrl = url,
@@ -94,6 +97,7 @@ data class TranslationSettings(
                 vadRmsThreshold = vad,
                 subtitleFontSizeSp = fontSp,
                 simpleEnglishEnabled = simple,
+                handsFreeEnabled = handsFree,
                 onboardingCompleted = onboarded,
             )
         }
@@ -111,6 +115,7 @@ data class TranslationSettings(
                     vadRmsThreshold = (prefs[KEY_VAD_RMS] ?: 0.025f).coerceIn(0.005f, 0.25f),
                     subtitleFontSizeSp = (prefs[KEY_FONT_SP] ?: 22f).coerceIn(16f, 32f),
                     simpleEnglishEnabled = prefs[KEY_SIMPLE_EN] ?: false,
+                    handsFreeEnabled = prefs[KEY_HANDS_FREE] ?: false,
                     onboardingCompleted = prefs[KEY_ONBOARDED] ?: false,
                 )
             }
@@ -131,6 +136,7 @@ data class TranslationSettings(
                 prefs[KEY_VAD_RMS] = settings.vadRmsThreshold.coerceIn(0.005f, 0.25f)
                 prefs[KEY_FONT_SP] = settings.subtitleFontSizeSp.coerceIn(16f, 32f)
                 prefs[KEY_SIMPLE_EN] = settings.simpleEnglishEnabled
+                prefs[KEY_HANDS_FREE] = settings.handsFreeEnabled
                 prefs[KEY_ONBOARDED] = settings.onboardingCompleted
             }
         }
