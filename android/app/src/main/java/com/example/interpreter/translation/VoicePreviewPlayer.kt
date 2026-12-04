@@ -5,9 +5,12 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import com.example.interpreter.audio.AudioDeviceDescriptor
 import com.example.interpreter.audio.AudioLogger
 import com.example.interpreter.audio.DeviceSelector
+import com.example.interpreter.audio.OutputSelection
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
@@ -16,21 +19,40 @@ import kotlin.math.roundToInt
 
 /**
  * Synthesizes a fixed English preview sentence using Azure TTS via the backend-issued token
- * and plays it on USAGE_MEDIA (preferring A2DP/LE Audio if connected).
+ * and plays it exclusively over Bluetooth A2DP / LE Audio (never speaker fallback).
  */
 object VoicePreviewPlayer {
     private const val SAMPLE_RATE = 16_000
+    const val NO_BLUETOOTH_MESSAGE = "Connect Bluetooth earphones to preview"
+
+    fun selectPreviewOutput(outputs: List<AudioDeviceDescriptor>): OutputSelection? {
+        return DeviceSelector.selectBluetoothOutput(outputs)
+    }
 
     fun preview(
         context: Context,
         baseUrl: String,
         voice: VoiceGender,
         speed: Float,
+        onError: (String) -> Unit,
     ) {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val btSel = selectPreviewOutput(
+            outputs.map { AudioDeviceDescriptor(it.type, it.id, it.productName?.toString().orEmpty()) }
+        )
+        if (btSel == null) {
+            AudioLogger.w("Voice preview blocked: $NO_BLUETOOTH_MESSAGE")
+            Handler(Looper.getMainLooper()).post { onError(NO_BLUETOOTH_MESSAGE) }
+            return
+        }
+
         thread(isDaemon = true, name = "VoicePreviewThread") {
             val tokenRes = TokenClient.fetchToken(baseUrl)
             if (tokenRes.isFailure) {
-                AudioLogger.w("Voice preview token failed: ${tokenRes.exceptionOrNull()?.message}")
+                val msg = "Voice preview token failed: ${tokenRes.exceptionOrNull()?.message}"
+                AudioLogger.w(msg)
+                Handler(Looper.getMainLooper()).post { onError(msg) }
                 return@thread
             }
             val token = tokenRes.getOrThrow()
@@ -59,7 +81,9 @@ object VoicePreviewPlayer {
                 try {
                     OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(ssml) }
                     if (conn.responseCode !in 200..299) {
-                        AudioLogger.w("Azure TTS preview HTTP ${conn.responseCode}")
+                        val err = "Azure TTS preview HTTP ${conn.responseCode}"
+                        AudioLogger.w(err)
+                        Handler(Looper.getMainLooper()).post { onError(err) }
                         return@thread
                     }
                     conn.inputStream.use { it.readBytes() }
@@ -67,22 +91,33 @@ object VoicePreviewPlayer {
                     conn.disconnect()
                 }
             } catch (e: Exception) {
-                AudioLogger.w("Azure TTS preview failed: ${e.message}")
+                val err = "Azure TTS preview failed: ${e.message}"
+                AudioLogger.w(err)
+                Handler(Looper.getMainLooper()).post { onError(err) }
                 return@thread
             }
 
             if (pcm.isEmpty()) return@thread
-            playPcm(context, pcm)
+            playPcmBluetoothOnly(context, pcm, onError)
         }
     }
 
-    private fun playPcm(context: Context, pcm: ByteArray) {
+    private fun playPcmBluetoothOnly(
+        context: Context,
+        pcm: ByteArray,
+        onError: (String) -> Unit,
+    ) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val btSel = DeviceSelector.selectBluetoothOutput(
+        val btSel = selectPreviewOutput(
             outputs.map { AudioDeviceDescriptor(it.type, it.id, it.productName?.toString().orEmpty()) }
         )
         val btDevice = btSel?.let { sel -> outputs.firstOrNull { it.id == sel.device.id } }
+        if (btDevice == null) {
+            AudioLogger.w("Voice preview aborted before playback: $NO_BLUETOOTH_MESSAGE")
+            Handler(Looper.getMainLooper()).post { onError(NO_BLUETOOTH_MESSAGE) }
+            return
+        }
 
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
@@ -108,9 +143,7 @@ object VoicePreviewPlayer {
             .build()
 
         try {
-            if (btDevice != null) {
-                track.setPreferredDevice(btDevice)
-            }
+            track.setPreferredDevice(btDevice)
             track.play()
             track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
         } catch (e: Exception) {
