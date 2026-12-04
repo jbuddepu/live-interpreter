@@ -1,0 +1,137 @@
+{
+  "minMargin": 0.08,
+  "singleCandidateFloor": 0.35,
+  "vectors": [
+    {
+      "name": "de_greeting_vs_en_gibberish",
+      "de": {
+        "sourceText": "Wie geht es Ihnen heute?",
+        "translatedText": "How are you today?",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "en": {
+        "sourceText": "Vigit is in an hotel.",
+        "translatedText": "Vigit ist in einem Hotel.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "expectedWinner": "DE_TO_EN",
+      "expectedUnclear": false
+    },
+    {
+      "name": "en_greeting_vs_de_gibberish",
+      "de": {
+        "sourceText": "Revell Thank you.",
+        "translatedText": "Revell Thank you.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "en": {
+        "sourceText": "Hello I am doing very well thank you.",
+        "translatedText": "Hallo, mir geht es sehr gut, danke.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "expectedWinner": "EN_TO_DE",
+      "expectedUnclear": false
+    },
+    {
+      "name": "de_thank_you_umlaut_vs_gibberish",
+      "de": {
+        "sourceText": "Vielen Dank für Ihre.",
+        "translatedText": "Thank you very much for yours.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "en": {
+        "sourceText": "Felandunki era.",
+        "translatedText": "Felandunki-Ära.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "expectedWinner": "DE_TO_EN",
+      "expectedUnclear": false
+    },
+    {
+      "name": "en_no_problem_with_de_passthrough_penalty",
+      "de": {
+        "sourceText": "No Problem. See you tomorrow.",
+        "translatedText": "No problem. See you tomorrow.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "en": {
+        "sourceText": "No problem, see you tomorrow.",
+        "translatedText": "Kein Problem, bis morgen.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "expectedWinner": "EN_TO_DE",
+      "expectedUnclear": false
+    },
+    {
+      "name": "short_de_ja_bis_morgen",
+      "de": {
+        "sourceText": "Ja, bis morgen.",
+        "translatedText": "Yes, see you tomorrow.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "en": {
+        "sourceText": "Ya Bismarcken.",
+        "translatedText": "Ja, Bismarcken.",
+        "confidence": 0.5,
+        "detectedLang": null
+      },
+      "expectedWinner": "DE_TO_EN",
+      "expectedUnclear": false
+    },
+    {
+      "name": "ambiguous_okay_marks_unclear",
+      "de": {
+        "sourceText": "Okay.",
+        "translatedText": "Okay.",
+        "confidence": 0.75,
+        "detectedLang": null
+      },
+      "en": {
+        "sourceText": "Okay.",
+        "translatedText": "Okay.",
+        "confidence": 0.76,
+        "detectedLang": null
+      },
+      "expectedWinner": null,
+      "expectedUnclear": true
+    },
+    {
+      "name": "single_de_below_floor_unclear",
+      "de": {
+        "sourceText": "hm",
+        "translatedText": "hm",
+        "confidence": 0.2,
+        "detectedLang": null
+      },
+      "en": null,
+      "expectedWinner": null,
+      "expectedUnclear": true
+    },
+    {
+      "name": "lid_boosts_en_candidate",
+      "de": {
+        "sourceText": "Guten Tag",
+        "translatedText": "Good day",
+        "confidence": 0.55,
+        "detectedLang": "en-US"
+      },
+      "en": {
+        "sourceText": "Good day",
+        "translatedText": "Guten Tag",
+        "confidence": 0.6,
+        "detectedLang": "en-US"
+      },
+      "expectedWinner": "EN_TO_DE",
+      "expectedUnclear": false
+    }
+  ]
+}
