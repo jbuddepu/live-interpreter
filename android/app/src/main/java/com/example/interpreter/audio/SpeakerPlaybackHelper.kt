@@ -104,11 +104,12 @@ object SpeakerPlaybackHelper {
             .build()
 
         var enhancer: LoudnessEnhancer? = null
+        var previousMusicVolume: Int? = null
         try {
             track.setPreferredDevice(speakerDevice)
             enhancer = runCatching {
                 LoudnessEnhancer(track.audioSessionId).apply {
-                    setTargetGain(800) // +8 dB speaker clarity boost for German TTS
+                    setTargetGain(1000) // +10 dB speaker clarity boost for German TTS
                     enabled = true
                 }
             }.getOrNull()
@@ -125,6 +126,15 @@ object SpeakerPlaybackHelper {
                 return false
             }
 
+            // Route is verified as TYPE_BUILTIN_SPEAKER: temporarily set speaker volume to 100%
+            // for this utterance and restore previous level afterwards.
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (curVol < maxVol) {
+                previousMusicVolume = curVol
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0) }
+            }
+
             val boostedPcm = boostPcm16ForSpeaker(pcm)
             onBeforePlay(System.currentTimeMillis())
             track.write(boostedPcm, 0, boostedPcm.size, AudioTrack.WRITE_BLOCKING)
@@ -134,6 +144,9 @@ object SpeakerPlaybackHelper {
             onRouteError("German route error")
             return false
         } finally {
+            previousMusicVolume?.let { prev ->
+                runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, prev, 0) }
+            }
             runCatching { enhancer?.release() }
             runCatching {
                 track.pause()
