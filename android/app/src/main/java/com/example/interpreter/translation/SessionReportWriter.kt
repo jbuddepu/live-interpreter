@@ -16,7 +16,8 @@ data class SessionReport(
     val e2eMedianMs: Long?,
     val e2eP95Ms: Long?,
     val reconnectCount: Int,
-    val restartCount: Int,
+    val proactiveRestarts: Int,
+    val voiceSwapRebuilds: Int,
     val droppedAudioMs: Long,
     val maxBacklogMs: Long,
 )
@@ -35,7 +36,7 @@ class SessionReportWriter(context: Context) {
             val row = "$ts,${report.sessionId},${report.durationSec},${report.segments}," +
                 "${report.recMedianMs ?: -1},${report.recP95Ms ?: -1}," +
                 "${report.e2eMedianMs ?: -1},${report.e2eP95Ms ?: -1}," +
-                "${report.reconnectCount},${report.restartCount}," +
+                "${report.reconnectCount},${report.proactiveRestarts},${report.voiceSwapRebuilds}," +
                 "${report.droppedAudioMs},${report.maxBacklogMs}\n"
             csvFile.appendText(row)
             AudioLogger.i("Session report appended to ${csvFile.name} (session=${report.sessionId}, segments=${report.segments})")
@@ -50,6 +51,11 @@ class SessionReportWriter(context: Context) {
         try {
             if (!csvFile.exists()) {
                 csvFile.writeText("$CSV_HEADER\n")
+            } else {
+                val first = csvFile.bufferedReader().use { it.readLine() }
+                if (first != CSV_HEADER) {
+                    csvFile.writeText("$CSV_HEADER\n")
+                }
             }
         } catch (e: Exception) {
             AudioLogger.w("Failed to initialize session_reports.csv: ${e.message}")
@@ -59,6 +65,6 @@ class SessionReportWriter(context: Context) {
     companion object {
         const val CSV_FILENAME = "session_reports.csv"
         private const val CSV_HEADER =
-            "timestamp,session_id,duration_sec,segments,rec_median_ms,rec_p95_ms,e2e_median_ms,e2e_p95_ms,reconnect_count,restart_count,dropped_audio_ms,max_backlog_ms"
+            "timestamp,session_id,duration_sec,segments,rec_median_ms,rec_p95_ms,e2e_median_ms,e2e_p95_ms,reconnect_count,proactive_restarts,voice_swap_rebuilds,dropped_audio_ms,max_backlog_ms"
     }
 }

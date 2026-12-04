@@ -14,6 +14,7 @@ data class LatencySample(
     val germanText: String = "",
     val englishText: String = "",
     val vadThreshold: Float = 0.025f,
+    val direction: String = "de_to_en",
 ) {
     val synthDelayMs: Long get() = (firstSynthMs - speechEndMs).coerceAtLeast(0L)
     val totalDelayMs: Long get() = (firstAudioMs - speechEndMs).coerceAtLeast(0L)

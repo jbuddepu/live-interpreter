@@ -1,5 +1,6 @@
 package com.example.interpreter.audio
 
+import com.example.interpreter.translation.ConversationMode
 import com.example.interpreter.translation.LatencySummary
 import com.example.interpreter.translation.RecognizerStatus
 import com.example.interpreter.translation.SessionReport
@@ -50,11 +51,17 @@ data class AudioLoopbackState(
     // Phase 3 reliability, speed, file test, and session report
     val activePlaybackSpeed: Float = 1.0f,
     val reconnectCount: Int = 0,
-    val restartCount: Int = 0,
+    val proactiveRestarts: Int = 0,
+    val voiceSwapRebuilds: Int = 0,
     val lastRecoveryMs: Long? = null,
     val isFileTestActive: Boolean = false,
     val activeFileTestName: String? = null,
     val lastSessionReport: SessionReport? = null,
+    // Phase 5a push-to-talk Speak mode
+    val conversationMode: ConversationMode = ConversationMode.LISTEN,
+    val isPlayingGermanOnSpeaker: Boolean = false,
+    val speakStatusMessage: String? = null,
+    val lastEnToDeLatencyMs: Long? = null,
 ) {
     val isActiveOrPaused: Boolean
         get() = status != PipelineStatus.STOPPED

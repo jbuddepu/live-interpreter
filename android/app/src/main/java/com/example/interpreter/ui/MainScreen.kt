@@ -2,6 +2,7 @@ package com.example.interpreter.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import com.example.interpreter.BuildConfig
 import com.example.interpreter.audio.AudioLoopbackState
 import com.example.interpreter.audio.PipelineStatus
+import com.example.interpreter.translation.ConversationMode
+import com.example.interpreter.translation.GermanVoice
 import com.example.interpreter.translation.RecognizerStatus
 import com.example.interpreter.translation.TranslationSettings
 import com.example.interpreter.translation.VoiceGender
@@ -89,13 +95,21 @@ fun MainScreen(
     onPreviewVoice: (VoiceGender, Float) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onSpeakPressed: () -> Unit,
+    onSpeakReleased: () -> Unit,
     onRefreshDevices: () -> Unit,
     onClearStats: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onImportWav: () -> Unit,
     onStartFileTest: (String, Int) -> Unit,
+    requestedScreen: String? = null,
 ) {
     var activeScreen by remember { mutableStateOf(ActiveScreen.MAIN) }
+    LaunchedEffect(requestedScreen) {
+        if (requestedScreen == "settings") activeScreen = ActiveScreen.SETTINGS
+        else if (requestedScreen == "main") activeScreen = ActiveScreen.MAIN
+        else if (requestedScreen == "debug" && BuildConfig.DEBUG) activeScreen = ActiveScreen.DEBUG
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -123,6 +137,8 @@ fun MainScreen(
                     },
                     onStart = onStart,
                     onStop = onStop,
+                    onSpeakPressed = onSpeakPressed,
+                    onSpeakReleased = onSpeakReleased,
                     onOpenSettings = { activeScreen = ActiveScreen.SETTINGS },
                     onOpenDebug = { activeScreen = ActiveScreen.DEBUG },
                     modifier = Modifier
@@ -250,6 +266,8 @@ private fun InterpreterMainView(
     onFontSizeChange: (Float) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onSpeakPressed: () -> Unit,
+    onSpeakReleased: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDebug: () -> Unit,
     modifier: Modifier = Modifier,
@@ -327,7 +345,20 @@ private fun InterpreterMainView(
             }
         }
 
-        // Clear errors (No Bluetooth, No Network, Quota, Mic denied)
+        // Speaker playback banner
+        if (state.isPlayingGermanOnSpeaker) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ChipAmberBg)
+                    .padding(10.dp)
+            ) {
+                Text("Playing German on phone speaker", color = ChipAmberFg, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        // Clear errors (No Bluetooth, No Network, Quota, Mic denied, Speak status)
         val bannerError = buildClearErrorMessage(state)
         if (bannerError != null) {
             Box(
@@ -362,27 +393,57 @@ private fun InterpreterMainView(
                 }
             } else {
                 items(entries, key = { it.id }) { entry ->
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (entry.german.isNotBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (entry.isUserEnglish) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1B2838))
+                                        .padding(8.dp)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (entry.isUserEnglish) {
+                            Text(
+                                text = "You (EN): ${entry.english}",
+                                color = ChipAmberFg,
+                                fontSize = (settings.subtitleFontSizeSp * 0.68f).coerceAtLeast(13f).sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             Text(
                                 text = entry.german,
-                                color = TextGerman,
-                                fontSize = (settings.subtitleFontSizeSp * 0.62f).coerceAtLeast(12f).sp,
+                                color = TextPrimary,
+                                fontSize = settings.subtitleFontSizeSp.sp,
+                                lineHeight = (settings.subtitleFontSizeSp * 1.28f).sp,
+                                fontWeight = FontWeight.Medium,
                             )
-                        }
-                        Text(
-                            text = entry.english,
-                            color = TextPrimary,
-                            fontSize = settings.subtitleFontSizeSp.sp,
-                            lineHeight = (settings.subtitleFontSizeSp * 1.28f).sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        if (!entry.simpleEnglish.isNullOrBlank()) {
+                        } else {
+                            if (entry.german.isNotBlank()) {
+                                Text(
+                                    text = entry.german,
+                                    color = TextGerman,
+                                    fontSize = (settings.subtitleFontSizeSp * 0.62f).coerceAtLeast(12f).sp,
+                                )
+                            }
                             Text(
-                                text = "Simple: ${entry.simpleEnglish}",
-                                color = SimpleGreen,
-                                fontSize = (settings.subtitleFontSizeSp * 0.78f).coerceAtLeast(14f).sp,
+                                text = entry.english,
+                                color = TextPrimary,
+                                fontSize = settings.subtitleFontSizeSp.sp,
+                                lineHeight = (settings.subtitleFontSizeSp * 1.28f).sp,
+                                fontWeight = FontWeight.Medium,
                             )
+                            if (!entry.simpleEnglish.isNullOrBlank()) {
+                                Text(
+                                    text = "Simple: ${entry.simpleEnglish}",
+                                    color = SimpleGreen,
+                                    fontSize = (settings.subtitleFontSizeSp * 0.78f).coerceAtLeast(14f).sp,
+                                )
+                            }
                         }
                     }
                 }
@@ -445,6 +506,58 @@ private fun InterpreterMainView(
                 fontWeight = FontWeight.Bold,
             )
         }
+
+        // Big Hold-to-Speak English button below Start/Stop
+        val haptic = LocalHapticFeedback.current
+        val speakEnabled = running
+        val isHoldingSpeak = state.conversationMode == ConversationMode.SPEAK_CAPTURE
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    when {
+                        !speakEnabled -> SurfaceAltDark
+                        isHoldingSpeak -> Color(0xFFB57C14)
+                        else -> Color(0xFF1F6FEB)
+                    }
+                )
+                .then(
+                    if (speakEnabled) {
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSpeakPressed()
+                                    tryAwaitRelease()
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSpeakReleased()
+                                }
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = when (state.conversationMode) {
+                    ConversationMode.SPEAK_CAPTURE -> "Speaking English... (Release to translate)"
+                    ConversationMode.SPEAK_PLAYBACK -> "Playing German on phone speaker..."
+                    ConversationMode.LISTEN -> "Hold to speak English"
+                },
+                color = if (speakEnabled) Color.White else TextPartial,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Text(
+            text = "Raise phone volume for the other person",
+            color = TextGerman,
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
@@ -452,6 +565,10 @@ private data class StateChipVisual(val label: String, val bg: Color, val fg: Col
 
 private fun resolveStateChip(state: AudioLoopbackState): StateChipVisual {
     return when {
+        state.conversationMode == ConversationMode.SPEAK_CAPTURE ->
+            StateChipVisual("Speak: Listening (EN)", ChipAmberBg, ChipAmberFg)
+        state.conversationMode == ConversationMode.SPEAK_PLAYBACK ->
+            StateChipVisual("Speak: Playing German", ChipAmberBg, ChipAmberFg)
         state.status == PipelineStatus.PAUSED_BLUETOOTH_DISCONNECTED || !state.bluetoothConnected ->
             StateChipVisual("Bluetooth disconnected", ChipRedBg, ChipRedFg)
         state.recognizerStatus == RecognizerStatus.RECONNECTING ->
@@ -470,6 +587,7 @@ private fun resolveStateChip(state: AudioLoopbackState): StateChipVisual {
 private fun buildClearErrorMessage(state: AudioLoopbackState): String? {
     return when {
         state.monthlyLimitReached -> "Monthly free quota reached (4.5h / 270 min). Hard stopped."
+        !state.speakStatusMessage.isNullOrBlank() -> state.speakStatusMessage
         !state.errorMessage.isNullOrBlank() -> state.errorMessage
         state.recognizerErrorDetail != null -> state.recognizerErrorDetail
         !state.bluetoothConnected -> "No Bluetooth A2DP / LE Audio earphones connected."
@@ -489,6 +607,7 @@ private fun VoiceAndAppSettingsScreen(
     var segSilence by remember(initial) { mutableStateOf(initial.segmentationSilenceMs.toString()) }
     var initSilence by remember(initial) { mutableStateOf(initial.initialSilenceMs.toString()) }
     var voiceGender by remember(initial) { mutableStateOf(initial.voiceGender) }
+    var germanVoice by remember(initial) { mutableStateOf(initial.germanVoice) }
     var speed by remember(initial) { mutableStateOf(initial.speechSpeed) }
     var vadThreshold by remember(initial) { mutableStateOf(initial.vadRmsThreshold) }
     var fontSizeSp by remember(initial) { mutableStateOf(initial.subtitleFontSizeSp) }
@@ -521,6 +640,24 @@ private fun VoiceAndAppSettingsScreen(
                             .clickable { voiceGender = option }
                     ) {
                         RadioButton(selected = voiceGender == option, onClick = { voiceGender = option })
+                        Text(option.label, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        // German Speaker Voice (for Hold-to-Speak mode)
+        Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark)) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("German Speaker Voice (Speak Mode)", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                GermanVoice.entries.forEach { option ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { germanVoice = option }
+                    ) {
+                        RadioButton(selected = germanVoice == option, onClick = { germanVoice = option })
                         Text(option.label, color = TextPrimary, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -602,6 +739,7 @@ private fun VoiceAndAppSettingsScreen(
                             segmentationSilenceMs = seg,
                             initialSilenceMs = init,
                             voiceGender = voiceGender,
+                            germanVoice = germanVoice,
                             speechSpeed = speed,
                             vadRmsThreshold = vadThreshold,
                             subtitleFontSizeSp = fontSizeSp,
@@ -661,11 +799,12 @@ private fun DebugDiagnosticsScreen(
                 Text(
                     text = String.format(
                         Locale.US,
-                        "Speed: %.1fx | Queue: %d ms | Reconnects: %d | Restarts: %d",
+                        "Speed: %.1fx | Queue: %d ms | Reconn: %d | Proactive: %d | VoiceSwaps: %d",
                         state.activePlaybackSpeed,
                         state.queueDepthMs,
                         state.reconnectCount,
-                        state.restartCount
+                        state.proactiveRestarts,
+                        state.voiceSwapRebuilds
                     ),
                     color = TextGerman,
                     style = MaterialTheme.typography.labelSmall,
@@ -710,7 +849,7 @@ private fun DebugDiagnosticsScreen(
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark)) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Last Session (${rep.sessionId})", color = TextPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text("Dur: ${rep.durationSec}s | Segs: ${rep.segments} | Reconn: ${rep.reconnectCount} | Restart: ${rep.restartCount}", color = TextGerman, style = MaterialTheme.typography.labelSmall)
+                    Text("Dur: ${rep.durationSec}s | Segs: ${rep.segments} | Reconn: ${rep.reconnectCount} | Proactive: ${rep.proactiveRestarts} | VoiceSwaps: ${rep.voiceSwapRebuilds}", color = TextGerman, style = MaterialTheme.typography.labelSmall)
                     Text("Drop: ${rep.droppedAudioMs}ms | MaxQ: ${rep.maxBacklogMs}ms", color = TextGerman, style = MaterialTheme.typography.labelSmall)
                 }
             }

@@ -33,7 +33,7 @@ interface TranslationCallbacks {
     fun onBacklogWarning(message: String?)
     fun onUsageUpdated(usedSeconds: Long, remainingSeconds: Long, warningReached: Boolean, limitReached: Boolean)
     fun onNetworkDisconnected()
-    fun onReliabilityMetrics(reconnectCount: Int, restartCount: Int, lastRecoveryMs: Long?)
+    fun onReliabilityMetrics(reconnectCount: Int, proactiveRestarts: Int, voiceSwapRebuilds: Int, lastRecoveryMs: Long?)
 }
 
 class AzureTranslationEngine(
@@ -49,7 +49,8 @@ class AzureTranslationEngine(
 
     private val nextSegmentId = AtomicLong(1L)
     private val currentSynthSegmentId = AtomicLong(-1L)
-    private val restartCount = AtomicInteger(0)
+    private val proactiveRestarts = AtomicInteger(0)
+    private val voiceSwapRebuilds = AtomicInteger(0)
 
     @Volatile
     private var settings: TranslationSettings = TranslationSettings()
@@ -104,10 +105,12 @@ class AzureTranslationEngine(
 
         loggedSynthFormat.set(false)
         reconnectSm.resetSessionCounters()
-        restartCount.set(0)
+        proactiveRestarts.set(0)
+        voiceSwapRebuilds.set(0)
+        pendingVoiceSwap = null
         ringBuffer.clear()
         isRunning.set(true)
-        callbacks.onReliabilityMetrics(0, 0, null)
+        callbacks.onReliabilityMetrics(0, 0, 0, null)
 
         val sched = Executors.newSingleThreadScheduledExecutor { r ->
             Thread(r, "AzureTranslationScheduler").apply { isDaemon = true }
@@ -180,7 +183,8 @@ class AzureTranslationEngine(
     }
 
     fun currentReconnectCount(): Int = reconnectSm.snapshot().reconnectCount
-    fun currentRestartCount(): Int = restartCount.get()
+    fun currentProactiveRestarts(): Int = proactiveRestarts.get()
+    fun currentVoiceSwapRebuilds(): Int = voiceSwapRebuilds.get()
 
     fun updateVoiceMidSession(newVoice: VoiceGender) {
         if (settings.voiceGender == newVoice) return
@@ -306,7 +310,7 @@ class AzureTranslationEngine(
                     pendingVoiceSwap = null
                     settings = settings.copy(voiceGender = queuedVoice)
                     AudioLogger.i("Deferred voice swap applied at segment boundary -> ${queuedVoice.azureVoiceName}")
-                    scheduler?.execute { proactiveRestartJob() }
+                    scheduler?.execute { restartRecognizer(isVoiceSwap = true) }
                 }
             }
         }
@@ -366,7 +370,7 @@ class AzureTranslationEngine(
                     "(reconnectCount=${recovered.reconnectCount})"
             )
         }
-        callbacks.onReliabilityMetrics(recovered.reconnectCount, restartCount.get(), recovered.lastRecoveryMs)
+        callbacks.onReliabilityMetrics(recovered.reconnectCount, proactiveRestarts.get(), voiceSwapRebuilds.get(), recovered.lastRecoveryMs)
         callbacks.onRecognizerStatus(RecognizerStatus.LISTENING, null)
     }
 
@@ -393,11 +397,16 @@ class AzureTranslationEngine(
     }
 
     private fun proactiveRestartJob() {
+        restartRecognizer(isVoiceSwap = false)
+    }
+
+    private fun restartRecognizer(isVoiceSwap: Boolean) {
         if (!isRunning.get() || isRestarting) return
         val tokenResp = currentToken ?: return
         isRestarting = true
         try {
-            AudioLogger.i("Proactive 10-min recognizer restart starting")
+            val kind = if (isVoiceSwap) "Voice swap rebuild" else "Proactive 10-min recognizer restart"
+            AudioLogger.i("$kind starting")
             lastFinalGermanBeforeRestart = latestFinalGerman
             val newRec = createRecognizer(tokenResp)
             val snapshot = ringBuffer.snapshot()
@@ -422,13 +431,14 @@ class AzureTranslationEngine(
             } catch (e: Exception) {
                 AudioLogger.w("Error closing previous recognizer during restart: ${e.message}")
             }
-            val count = restartCount.incrementAndGet()
+            val pCount = if (isVoiceSwap) proactiveRestarts.get() else proactiveRestarts.incrementAndGet()
+            val vCount = if (isVoiceSwap) voiceSwapRebuilds.incrementAndGet() else voiceSwapRebuilds.get()
             val snap = reconnectSm.snapshot()
-            callbacks.onReliabilityMetrics(snap.reconnectCount, count, snap.lastRecoveryMs)
-            AudioLogger.i("Proactive 10-min recognizer restart complete (restartCount=$count)")
+            callbacks.onReliabilityMetrics(snap.reconnectCount, pCount, vCount, snap.lastRecoveryMs)
+            AudioLogger.i("$kind complete (proactiveRestarts=$pCount, voiceSwapRebuilds=$vCount)")
         } catch (e: Exception) {
-            AudioLogger.e("Proactive restart failed", e)
-            scheduleReconnect("Proactive restart failed: ${e.message}")
+            AudioLogger.e("Recognizer restart failed", e)
+            scheduleReconnect("Restart failed: ${e.message}")
         } finally {
             isRestarting = false
         }
@@ -439,7 +449,7 @@ class AzureTranslationEngine(
         val (delayMs, metrics) = reconnectSm.onConnectionLost()
         AudioLogger.w("Scheduling reconnect in ${delayMs}ms ($reason)")
         callbacks.onNetworkDisconnected()
-        callbacks.onReliabilityMetrics(metrics.reconnectCount, restartCount.get(), metrics.lastRecoveryMs)
+        callbacks.onReliabilityMetrics(metrics.reconnectCount, proactiveRestarts.get(), voiceSwapRebuilds.get(), metrics.lastRecoveryMs)
         callbacks.onRecognizerStatus(RecognizerStatus.RECONNECTING, "$reason (retry in ${delayMs / 1000}s)")
         jitterQueue.flush()
         scheduler?.schedule(

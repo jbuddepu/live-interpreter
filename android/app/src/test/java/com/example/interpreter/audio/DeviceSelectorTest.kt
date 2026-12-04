@@ -83,4 +83,19 @@ class DeviceSelectorTest {
         assertFalse(DeviceSelector.isAcceptedOutput(outputs[1]))
         assertFalse(DeviceSelector.isAcceptedOutput(outputs[2]))
     }
+
+    @Test
+    fun `selectSpeaker picks TYPE_BUILTIN_SPEAKER and isAcceptedOutput rejects speaker for English`() {
+        val outputs = listOf(
+            AudioDeviceDescriptor(DeviceSelector.TYPE_BUILTIN_EARPIECE, 1, "Earpiece"),
+            AudioDeviceDescriptor(DeviceSelector.TYPE_BUILTIN_SPEAKER, 2, "Phone Speaker"),
+            AudioDeviceDescriptor(DeviceSelector.TYPE_BLUETOOTH_A2DP, 4, "realme Buds T300"),
+        )
+
+        val speaker = DeviceSelector.selectSpeaker(outputs)
+        assertEquals(2, speaker?.id)
+        assertTrue(DeviceSelector.isSpeakerOutput(speaker))
+        // English output must NEVER accept speaker
+        assertFalse(DeviceSelector.isAcceptedOutput(speaker))
+    }
 }

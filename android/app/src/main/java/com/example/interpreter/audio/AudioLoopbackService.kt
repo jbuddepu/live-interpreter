@@ -32,12 +32,16 @@ import androidx.core.content.ContextCompat
 import com.example.interpreter.BuildConfig
 import com.example.interpreter.translation.AudioJitterQueue
 import com.example.interpreter.translation.AzureTranslationEngine
+import com.example.interpreter.translation.ConversationMode
+import com.example.interpreter.translation.ConversationModeStateMachine
 import com.example.interpreter.translation.LatencyTracker
 import com.example.interpreter.translation.PlaybackSpeedController
 import com.example.interpreter.translation.RecognizerStatus
 import com.example.interpreter.translation.SessionReport
 import com.example.interpreter.translation.SessionReportWriter
 import com.example.interpreter.translation.SimplifyClient
+import com.example.interpreter.translation.SpeakCallbacks
+import com.example.interpreter.translation.SpeakTranslationEngine
 import com.example.interpreter.translation.SubtitleBuffer
 import com.example.interpreter.translation.TranslationCallbacks
 import com.example.interpreter.translation.TranslationSettings
@@ -67,12 +71,17 @@ class AudioLoopbackService : Service() {
     private lateinit var usageTracker: UsageTracker
     private lateinit var sessionReportWriter: SessionReportWriter
     private lateinit var translationEngine: AzureTranslationEngine
+    private lateinit var speakEngine: SpeakTranslationEngine
+    private val conversationSm = ConversationModeStateMachine()
     private val speedController = PlaybackSpeedController()
     private val subtitleBuffer = SubtitleBuffer(maxLines = 6)
     private val simplifyExecutor = Executors.newCachedThreadPool()
 
     @Volatile
     private var activeSettings: TranslationSettings = TranslationSettings()
+
+    @Volatile
+    private var speakReleaseMs: Long = 0L
 
     private val _state = MutableStateFlow(AudioLoopbackState())
     val state: StateFlow<AudioLoopbackState> = _state.asStateFlow()
@@ -252,14 +261,58 @@ class AudioLoopbackService : Service() {
             _state.update { it.copy(queueDepthMs = 0L) }
         }
 
-        override fun onReliabilityMetrics(reconnectCount: Int, restartCount: Int, lastRecoveryMs: Long?) {
+        override fun onReliabilityMetrics(
+            reconnectCount: Int,
+            proactiveRestarts: Int,
+            voiceSwapRebuilds: Int,
+            lastRecoveryMs: Long?,
+        ) {
             _state.update {
                 it.copy(
                     reconnectCount = reconnectCount,
-                    restartCount = restartCount,
+                    proactiveRestarts = proactiveRestarts,
+                    voiceSwapRebuilds = voiceSwapRebuilds,
                     lastRecoveryMs = lastRecoveryMs,
                 )
             }
+        }
+    }
+
+    private val speakCallbacks = object : SpeakCallbacks {
+        override fun onSpeakSubtitle(english: String, german: String) {
+            val entry = subtitleBuffer.addFinal(german = german, english = english, isUserEnglish = true)
+            _state.update {
+                it.copy(
+                    subtitleEntries = subtitleBuffer.snapshot(),
+                    speakStatusMessage = null,
+                )
+            }
+        }
+
+        override fun onSpeakNoSpeech() {
+            conversationSm.onSpeakErrorOrNoSpeech()
+            _state.update {
+                it.copy(
+                    conversationMode = ConversationMode.LISTEN,
+                    isPlayingGermanOnSpeaker = false,
+                    speakStatusMessage = "No speech recognized",
+                )
+            }
+        }
+
+        override fun onSpeakError(message: String) {
+            conversationSm.onSpeakErrorOrNoSpeech()
+            _state.update {
+                it.copy(
+                    conversationMode = ConversationMode.LISTEN,
+                    isPlayingGermanOnSpeaker = false,
+                    speakStatusMessage = "Speak error: $message",
+                )
+            }
+        }
+
+        override fun onSpeakAudioReady(germanPcm16: ByteArray, englishText: String, germanText: String) {
+            playGermanOnSpeaker(germanPcm16, englishText, germanText)
         }
     }
 
@@ -275,6 +328,10 @@ class AudioLoopbackService : Service() {
             latencyTracker = latencyTracker,
             usageTracker = usageTracker,
             callbacks = translationCallbacks,
+        )
+        speakEngine = SpeakTranslationEngine(
+            usageTracker = usageTracker,
+            callbacks = speakCallbacks,
         )
 
         _state.update {
@@ -318,6 +375,12 @@ class AudioLoopbackService : Service() {
 
                 val wavName = if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_TEST_WAV_NAME) else null
                 val loops = if (BuildConfig.DEBUG) intent.getIntExtra(EXTRA_TEST_WAV_LOOPS, 1) else 1
+                val overrideSilenceMs = if (BuildConfig.DEBUG) intent.getIntExtra(EXTRA_TEST_SILENCE_MS, -1) else -1
+                val overrideSimpleEn = if (BuildConfig.DEBUG && intent.hasExtra(EXTRA_TEST_SIMPLE_EN)) {
+                    intent.getBooleanExtra(EXTRA_TEST_SIMPLE_EN, false)
+                } else {
+                    null
+                }
                 val wavFile = wavName?.takeIf { it.isNotBlank() }?.let { File(filesDir, it) }
 
                 ServiceCompat.startForeground(
@@ -330,7 +393,7 @@ class AudioLoopbackService : Service() {
                         0
                     }
                 )
-                startPipeline(wavFile, loops)
+                startPipeline(wavFile, loops, overrideSilenceMs, overrideSimpleEn)
             }
         }
         return START_NOT_STICKY
@@ -363,6 +426,135 @@ class AudioLoopbackService : Service() {
         _state.update { it.copy(activePlaybackSpeed = newSpeed) }
         if (keepRunning) {
             translationEngine.updateVoiceMidSession(updated.voiceGender)
+            speakEngine.updateSettings(updated)
+        }
+    }
+
+    fun onSpeakPressed() {
+        if (!keepRunning) return
+        if (!conversationSm.onSpeakPressed()) return
+        // Flush English earphone queue and pause A2DP track on entering Speak mode.
+        jitterQueue.flush()
+        synchronized(audioLock) {
+            try {
+                audioTrack?.pause()
+                audioTrack?.flush()
+            } catch (_: Exception) {
+            }
+            if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                runCatching { audioRecord?.startRecording() }
+            }
+        }
+        _state.update {
+            it.copy(
+                conversationMode = ConversationMode.SPEAK_CAPTURE,
+                speakStatusMessage = null,
+                queueDepthMs = 0L,
+            )
+        }
+        speakEngine.startCapture(activeSettings)
+    }
+
+    fun onSpeakReleased() {
+        if (!keepRunning) return
+        speakReleaseMs = System.currentTimeMillis()
+        if (!conversationSm.onSpeakReleased(speakReleaseMs)) {
+            // Short press (< 300 ms) ignored -> return to LISTEN
+            synchronized(audioLock) {
+                if (!isPausedByBluetooth && !isPausedByFocus) {
+                    runCatching { audioTrack?.play() }
+                }
+            }
+            _state.update { it.copy(conversationMode = ConversationMode.LISTEN) }
+            return
+        }
+        _state.update { it.copy(conversationMode = ConversationMode.SPEAK_PLAYBACK) }
+        speakEngine.finishCaptureAndSynthesize()
+    }
+
+    private fun playGermanOnSpeaker(pcm: ByteArray, englishText: String, germanText: String) {
+        if (pcm.isEmpty()) {
+            conversationSm.onPlaybackFinished()
+            _state.update {
+                it.copy(
+                    conversationMode = ConversationMode.LISTEN,
+                    isPlayingGermanOnSpeaker = false,
+                )
+            }
+            return
+        }
+
+        val rawOutputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val speakerDesc = DeviceSelector.selectSpeaker(rawOutputs.map { it.toDescriptor() })
+        val speakerDevice = speakerDesc?.let { sd -> rawOutputs.firstOrNull { it.id == sd.id } }
+
+        val minBuf = AudioTrack.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(minBuf, CHUNK_BYTES * 2))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        _state.update {
+            it.copy(
+                conversationMode = ConversationMode.SPEAK_PLAYBACK,
+                isPlayingGermanOnSpeaker = true,
+            )
+        }
+
+        try {
+            if (speakerDevice != null) {
+                track.setPreferredDevice(speakerDevice)
+            }
+            track.play()
+            val firstAudioMs = System.currentTimeMillis()
+            val enToDeMs = (firstAudioMs - speakReleaseMs).coerceAtLeast(0L)
+            latencyTracker.recordEnToDeLatency(
+                buttonReleaseMs = speakReleaseMs,
+                firstAudioMs = firstAudioMs,
+                englishText = englishText,
+                germanText = germanText,
+            )
+            _state.update { it.copy(lastEnToDeLatencyMs = enToDeMs) }
+            AudioLogger.i("Playing German on phone speaker (en_to_de=${enToDeMs}ms, bytes=${pcm.size})")
+            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+        } catch (e: Exception) {
+            AudioLogger.e("Speaker playback error", e)
+        } finally {
+            runCatching {
+                track.stop()
+                track.release()
+            }
+            conversationSm.onPlaybackFinished()
+            synchronized(audioLock) {
+                if (keepRunning && !isPausedByBluetooth && !isPausedByFocus) {
+                    runCatching { audioTrack?.play() }
+                } else if (isPausedByBluetooth) {
+                    runCatching { audioRecord?.stop() }
+                }
+            }
+            _state.update {
+                it.copy(
+                    conversationMode = ConversationMode.LISTEN,
+                    isPlayingGermanOnSpeaker = false,
+                )
+            }
         }
     }
 
@@ -426,7 +618,12 @@ class AudioLoopbackService : Service() {
         }
     }
 
-    private fun startPipeline(testWavFile: File?, testLoops: Int) {
+    private fun startPipeline(
+        testWavFile: File?,
+        testLoops: Int,
+        overrideSilenceMs: Int = -1,
+        overrideSimpleEn: Boolean? = null,
+    ) {
         if (keepRunning) {
             AudioLogger.i("Pipeline already running")
             return
@@ -491,7 +688,11 @@ class AudioLoopbackService : Service() {
             return
         }
 
-        val settings = TranslationSettings.load(this)
+        val loaded = TranslationSettings.load(this)
+        val settings = loaded.copy(
+            segmentationSilenceMs = if (overrideSilenceMs > 0) overrideSilenceMs else loaded.segmentationSilenceMs,
+            simpleEnglishEnabled = overrideSimpleEn ?: loaded.simpleEnglishEnabled,
+        )
         activeSettings = settings
         vadRmsThreshold = settings.vadRmsThreshold
         val initialSpeed = speedController.setUserSpeed(settings.speechSpeed)
@@ -546,6 +747,7 @@ class AudioLoopbackService : Service() {
         }
         val modePrefix = if (isFileMode) "FileTest(${testWavFile?.name})" else "Live DE->EN"
         updateNotification("$modePrefix: -> ${btSelection.transport.label}")
+        speakEngine.preWarm(settings)
         startWorkerThreads(isFileMode)
     }
 
@@ -838,7 +1040,8 @@ class AudioLoopbackService : Service() {
                 var lastRouteCheckNs = 0L
 
                 while (keepRunning) {
-                    if (isPausedByBluetooth || isPausedByFocus) {
+                    val inSpeakCapture = conversationSm.shouldPushToSpeak()
+                    if (!inSpeakCapture && (isPausedByBluetooth || isPausedByFocus)) {
                         try {
                             Thread.sleep(50)
                         } catch (_: InterruptedException) {
@@ -854,7 +1057,7 @@ class AudioLoopbackService : Service() {
                         trk = audioTrack
                     }
 
-                    if (rec == null || trk == null ||
+                    if (rec == null || (!inSpeakCapture && trk == null) ||
                         rec.recordingState != AudioRecord.RECORDSTATE_RECORDING
                     ) {
                         try {
@@ -874,11 +1077,15 @@ class AudioLoopbackService : Service() {
                     }
 
                     val rms = computeRms(pcmBuffer, read)
-                    latencyTracker.recordSpeechActivity(rms, vadRmsThreshold)
-                    translationEngine.pushMicAudio(pcmBuffer, read)
+                    if (conversationSm.shouldPushToSpeak()) {
+                        speakEngine.pushAudio(pcmBuffer, read)
+                    } else if (conversationSm.shouldPushToListen()) {
+                        latencyTracker.recordSpeechActivity(rms, vadRmsThreshold)
+                        translationEngine.pushMicAudio(pcmBuffer, read)
+                    }
 
                     val nowNs = System.nanoTime()
-                    if (nowNs - lastRouteCheckNs >= ROUTE_CHECK_INTERVAL_NS) {
+                    if (!inSpeakCapture && trk != null && nowNs - lastRouteCheckNs >= ROUTE_CHECK_INTERVAL_NS) {
                         lastRouteCheckNs = nowNs
                         val curOut = trk.routedDevice?.toDescriptor()
                         if (curOut != null && !DeviceSelector.isAcceptedOutput(curOut)) {
@@ -1027,10 +1234,13 @@ class AudioLoopbackService : Service() {
         val droppedMs = jitterQueue.totalDroppedMs()
         val maxBacklogMs = jitterQueue.maxBacklogMs()
         val reconnects = translationEngine.currentReconnectCount()
-        val restarts = translationEngine.currentRestartCount()
+        val proactive = translationEngine.currentProactiveRestarts()
+        val voiceSwaps = translationEngine.currentVoiceSwapRebuilds()
 
         jitterQueue.flush()
         translationEngine.stop()
+        speakEngine.shutdown()
+        conversationSm.reset()
         speedController.resetToUserSpeed()
 
         captureThread?.interrupt()
@@ -1057,7 +1267,8 @@ class AudioLoopbackService : Service() {
                 e2eMedianMs = summary.medianTrueEndToEndMs,
                 e2eP95Ms = summary.p95TrueEndToEndMs,
                 reconnectCount = reconnects,
-                restartCount = restarts,
+                proactiveRestarts = proactive,
+                voiceSwapRebuilds = voiceSwaps,
                 droppedAudioMs = droppedMs,
                 maxBacklogMs = maxBacklogMs,
             )
@@ -1078,6 +1289,9 @@ class AudioLoopbackService : Service() {
                 englishPartial = "",
                 isFileTestActive = false,
                 activeFileTestName = null,
+                conversationMode = ConversationMode.LISTEN,
+                isPlayingGermanOnSpeaker = false,
+                speakStatusMessage = null,
                 lastSessionReport = report ?: it.lastSessionReport,
             )
         }
@@ -1177,6 +1391,8 @@ class AudioLoopbackService : Service() {
         const val ACTION_STOP = "com.example.interpreter.action.STOP"
         const val EXTRA_TEST_WAV_NAME = "extra_test_wav_name"
         const val EXTRA_TEST_WAV_LOOPS = "extra_test_wav_loops"
+        const val EXTRA_TEST_SILENCE_MS = "extra_test_silence_ms"
+        const val EXTRA_TEST_SIMPLE_EN = "extra_test_simple_en"
 
         private const val CHANNEL_ID = "interpreter_audio_channel"
         private const val NOTIFICATION_ID = 1001

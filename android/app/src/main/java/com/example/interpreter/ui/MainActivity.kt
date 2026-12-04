@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var missingPermissions by mutableStateOf<List<String>>(emptyList())
     private var currentSettings by mutableStateOf(TranslationSettings())
     private var availableWavFiles by mutableStateOf<List<String>>(emptyList())
+    private var requestedScreen by mutableStateOf<String?>(null)
 
     private val fallbackState = MutableStateFlow(AudioLoopbackState())
 
@@ -107,6 +108,8 @@ class MainActivity : ComponentActivity() {
                     onPreviewVoice = { voice, speed -> previewVoiceSample(voice, speed) },
                     onStart = { startLoopbackService(null, 1) },
                     onStop = { stopLoopbackService() },
+                    onSpeakPressed = { boundService?.onSpeakPressed() },
+                    onSpeakReleased = { boundService?.onSpeakReleased() },
                     onRefreshDevices = {
                         boundService?.refreshDevicesNow()
                         refreshWavFiles()
@@ -123,8 +126,26 @@ class MainActivity : ComponentActivity() {
                             startLoopbackService(fileName, loops)
                         }
                     },
+                    requestedScreen = requestedScreen,
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!BuildConfig.DEBUG) return
+        intent.getStringExtra("open_screen")?.let { requestedScreen = it }
+        if (intent.getBooleanExtra("test_stop", false)) {
+            stopLoopbackService()
+            return
+        }
+        val wav = intent.getStringExtra("test_wav")
+        if (!wav.isNullOrBlank() || intent.getBooleanExtra("test_start", false)) {
+            val loops = intent.getIntExtra("test_loops", 1)
+            val sil = intent.getIntExtra("test_silence_ms", -1)
+            val simple = if (intent.hasExtra("test_simple_en")) intent.getBooleanExtra("test_simple_en", false) else null
+            startLoopbackService(wav, loops, sil, simple)
         }
     }
 
@@ -246,7 +267,12 @@ class MainActivity : ComponentActivity() {
         bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
     }
 
-    private fun startLoopbackService(testWavName: String?, loops: Int) {
+    private fun startLoopbackService(
+        testWavName: String?,
+        loops: Int,
+        overrideSilenceMs: Int = -1,
+        overrideSimpleEn: Boolean? = null,
+    ) {
         if (!hasCoreAudioPermissions()) {
             updatePermissionState()
             return
@@ -256,6 +282,12 @@ class MainActivity : ComponentActivity() {
             if (BuildConfig.DEBUG && !testWavName.isNullOrBlank()) {
                 putExtra(AudioLoopbackService.EXTRA_TEST_WAV_NAME, testWavName)
                 putExtra(AudioLoopbackService.EXTRA_TEST_WAV_LOOPS, loops)
+            }
+            if (BuildConfig.DEBUG && overrideSilenceMs > 0) {
+                putExtra(AudioLoopbackService.EXTRA_TEST_SILENCE_MS, overrideSilenceMs)
+            }
+            if (BuildConfig.DEBUG && overrideSimpleEn != null) {
+                putExtra(AudioLoopbackService.EXTRA_TEST_SIMPLE_EN, overrideSimpleEn)
             }
         }
         ContextCompat.startForegroundService(this, intent)

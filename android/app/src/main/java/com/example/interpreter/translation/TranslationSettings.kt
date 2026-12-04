@@ -36,11 +36,23 @@ enum class VoiceGender(val label: String, val azureVoiceName: String, val isFema
     }
 }
 
+enum class GermanVoice(val label: String, val azureVoiceName: String) {
+    KATJA("Female · Katja (DE)", "de-DE-KatjaNeural"),
+    CONRAD("Male · Conrad (DE)", "de-DE-ConradNeural");
+
+    companion object {
+        fun fromNameOrDefault(name: String?): GermanVoice {
+            return entries.firstOrNull { it.name == name } ?: KATJA
+        }
+    }
+}
+
 data class TranslationSettings(
     val backendBaseUrl: String = BuildConfig.DEFAULT_BACKEND_URL,
     val segmentationSilenceMs: Int = 350,
     val initialSilenceMs: Int = 5_000,
     val voiceGender: VoiceGender = VoiceGender.JENNY,
+    val germanVoice: GermanVoice = GermanVoice.KATJA,
     val speechSpeed: Float = 1.0f,
     val vadRmsThreshold: Float = 0.025f,
     val subtitleFontSizeSp: Float = 22f,
@@ -54,6 +66,7 @@ data class TranslationSettings(
         private val KEY_SEG_SILENCE = intPreferencesKey("seg_silence_ms")
         private val KEY_INIT_SILENCE = intPreferencesKey("init_silence_ms")
         private val KEY_VOICE = stringPreferencesKey("voice_gender")
+        private val KEY_DE_VOICE = stringPreferencesKey("german_voice")
         private val KEY_SPEED = floatPreferencesKey("speech_speed")
         private val KEY_VAD_RMS = floatPreferencesKey("vad_rms_threshold")
         private val KEY_FONT_SP = floatPreferencesKey("subtitle_font_sp")
@@ -65,6 +78,7 @@ data class TranslationSettings(
             val seg = (values[KEY_SEG_SILENCE.name] as? Int ?: 350).coerceIn(200, 3_000)
             val init = (values[KEY_INIT_SILENCE.name] as? Int ?: 5_000).coerceIn(1_000, 30_000)
             val voice = VoiceGender.fromNameOrDefault(values[KEY_VOICE.name] as? String)
+            val deVoice = GermanVoice.fromNameOrDefault(values[KEY_DE_VOICE.name] as? String)
             val speed = (values[KEY_SPEED.name] as? Float ?: 1.0f).coerceIn(0.8f, 1.5f)
             val vad = (values[KEY_VAD_RMS.name] as? Float ?: 0.025f).coerceIn(0.005f, 0.25f)
             val fontSp = (values[KEY_FONT_SP.name] as? Float ?: 22f).coerceIn(16f, 32f)
@@ -75,6 +89,7 @@ data class TranslationSettings(
                 segmentationSilenceMs = seg,
                 initialSilenceMs = init,
                 voiceGender = voice,
+                germanVoice = deVoice,
                 speechSpeed = speed,
                 vadRmsThreshold = vad,
                 subtitleFontSizeSp = fontSp,
@@ -91,6 +106,7 @@ data class TranslationSettings(
                     segmentationSilenceMs = (prefs[KEY_SEG_SILENCE] ?: 350).coerceIn(200, 3_000),
                     initialSilenceMs = (prefs[KEY_INIT_SILENCE] ?: 5_000).coerceIn(1_000, 30_000),
                     voiceGender = VoiceGender.fromNameOrDefault(prefs[KEY_VOICE]),
+                    germanVoice = GermanVoice.fromNameOrDefault(prefs[KEY_DE_VOICE]),
                     speechSpeed = (prefs[KEY_SPEED] ?: 1.0f).coerceIn(0.8f, 1.5f),
                     vadRmsThreshold = (prefs[KEY_VAD_RMS] ?: 0.025f).coerceIn(0.005f, 0.25f),
                     subtitleFontSizeSp = (prefs[KEY_FONT_SP] ?: 22f).coerceIn(16f, 32f),
@@ -110,6 +126,7 @@ data class TranslationSettings(
                 prefs[KEY_SEG_SILENCE] = settings.segmentationSilenceMs.coerceIn(200, 3_000)
                 prefs[KEY_INIT_SILENCE] = settings.initialSilenceMs.coerceIn(1_000, 30_000)
                 prefs[KEY_VOICE] = settings.voiceGender.name
+                prefs[KEY_DE_VOICE] = settings.germanVoice.name
                 prefs[KEY_SPEED] = settings.speechSpeed.coerceIn(0.8f, 1.5f)
                 prefs[KEY_VAD_RMS] = settings.vadRmsThreshold.coerceIn(0.005f, 0.25f)
                 prefs[KEY_FONT_SP] = settings.subtitleFontSizeSp.coerceIn(16f, 32f)

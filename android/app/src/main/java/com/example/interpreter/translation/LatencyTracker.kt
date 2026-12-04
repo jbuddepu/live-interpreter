@@ -172,6 +172,32 @@ class LatencyTracker(context: Context) {
         return summary
     }
 
+    fun recordEnToDeLatency(
+        buttonReleaseMs: Long,
+        firstAudioMs: Long,
+        englishText: String,
+        germanText: String,
+    ) {
+        val sample = LatencySample(
+            segmentId = -1L,
+            speechEndMs = buttonReleaseMs,
+            firstSynthMs = firstAudioMs,
+            firstAudioMs = firstAudioMs,
+            lastSpeechVadMs = buttonReleaseMs,
+            segmentationSilenceMs = currentSegmentationSilenceMs,
+            sampleIndexN = synchronized(lock) { samples.size + 1 },
+            sessionId = currentSessionId,
+            germanText = germanText,
+            englishText = englishText,
+            vadThreshold = configuredVadThreshold,
+            direction = "en_to_de",
+        )
+        synchronized(lock) {
+            samples.add(sample)
+        }
+        appendCsvRow(sample)
+    }
+
     /** Clears in-memory stats only; CSV file remains append-only per session_id. */
     fun clearStats(): LatencySummary {
         synchronized(lock) {
@@ -202,7 +228,7 @@ class LatencyTracker(context: Context) {
         try {
             val ts = isoFormat.format(Date(sample.firstAudioMs))
             val threshStr = String.format(Locale.US, "%.4f", sample.vadThreshold)
-            val row = "$ts,${escapeCsv(sample.sessionId)},${sample.sampleIndexN},${sample.segmentId}," +
+            val row = "$ts,${escapeCsv(sample.sessionId)},${escapeCsv(sample.direction)},${sample.sampleIndexN},${sample.segmentId}," +
                 "${sample.segmentationSilenceMs},$threshStr,${sample.lastSpeechVadMs},${sample.speechEndMs}," +
                 "${sample.firstSynthMs},${sample.firstAudioMs},${sample.synthDelayMs}," +
                 "${sample.totalDelayMs},${sample.trueEndToEndMs}," +
@@ -225,6 +251,6 @@ class LatencyTracker(context: Context) {
     companion object {
         const val CSV_FILENAME = "latency_log.csv"
         private const val CSV_HEADER =
-            "timestamp,session_id,n,segment_id,segmentation_silence_ms,vad_threshold,last_speech_vad_ms,speech_end_ms,first_synth_ms,first_audio_ms,synth_delay_ms,recognized_to_audio_ms,true_end_to_end_ms,german_text,english_text"
+            "timestamp,session_id,direction,n,segment_id,segmentation_silence_ms,vad_threshold,last_speech_vad_ms,speech_end_ms,first_synth_ms,first_audio_ms,synth_delay_ms,recognized_to_audio_ms,true_end_to_end_ms,german_text,english_text"
     }
 }

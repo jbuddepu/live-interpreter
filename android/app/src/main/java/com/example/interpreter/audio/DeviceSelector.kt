@@ -63,6 +63,18 @@ object DeviceSelector {
         return device?.type == TYPE_BLUETOOTH_A2DP || device?.type == TYPE_BLE_HEADSET
     }
 
+    /**
+     * Selects the phone's built-in speaker. Allowed ONLY for German playback in SPEAK_PLAYBACK
+     * (never for English audio).
+     */
+    fun selectSpeaker(outputs: List<AudioDeviceDescriptor>): AudioDeviceDescriptor? {
+        return outputs.firstOrNull { it.type == TYPE_BUILTIN_SPEAKER }
+    }
+
+    fun isSpeakerOutput(device: AudioDeviceDescriptor?): Boolean {
+        return device?.type == TYPE_BUILTIN_SPEAKER
+    }
+
     fun outputTransportForType(type: Int?): OutputTransport? {
         return when (type) {
             TYPE_BLUETOOTH_A2DP -> OutputTransport.A2DP
