@@ -379,6 +379,6 @@ class HandsFreeEngine(
 
     companion object {
         private const val SAMPLE_RATE = 16_000
-        private const val PAIR_WINDOW_MS = 450L
+        private const val PAIR_WINDOW_MS = 700L
     }
 }
