@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Sign In · Live Interpreter</title>
+  <style>
+    :root {
+      --bg: #f4f4f4;
+      --white: #ffffff;
+      --black: #0d0d0d;
+      --border: #e2e2e2;
+      --text: #111111;
+      --muted: #6b7280;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100dvh;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      display: grid; place-items: center; padding: 20px;
+    }
+    .card {
+      width: 100%; max-width: 400px; background: var(--white);
+      border: 1px solid var(--border); border-radius: 26px; padding: 28px 24px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.05);
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .top-row { display: flex; align-items: center; justify-content: space-between; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 7px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 999px;
+      padding: 5px 11px; font-size: 12px; font-weight: 600;
+    }
+    .back {
+      font-size: 12px; color: var(--muted); text-decoration: none; font-weight: 500;
+    }
+    .back:hover { color: var(--text); }
+    h1 { margin: 4px 0 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+    p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    label { font-size: 12px; font-weight: 600; color: var(--text); }
+    .input-wrap { position: relative; display: flex; align-items: center; }
+    input[type="password"], input[type="text"] {
+      width: 100%; padding: 12px 46px 12px 14px;
+      border-radius: 14px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 15px;
+      outline: none; transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    input:focus { border-color: var(--black); background: var(--white); }
+    .toggle-vis {
+      position: absolute; right: 10px; background: transparent; border: 0;
+      font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; padding: 6px;
+    }
+
+    .err {
+      display: none; background: #fee2e2; color: #b91c1c;
+      border-radius: 12px; padding: 10px 12px; font-size: 12px; font-weight: 500;
+    }
+    .err.show { display: block; }
+
+    .btn-submit {
+      width: 100%; border: 0; border-radius: 999px; padding: 13px;
+      background: var(--black); color: var(--white);
+      font-size: 14px; font-weight: 600; cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .btn-submit:disabled { opacity: 0.55; cursor: not-allowed; }
+    .foot { text-align: center; font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <form class="card" id="loginForm" autocomplete="off">
+    <div class="top-row">
+      <span class="badge">🔒 Secure Access</span>
+      <a class="back" href="/">← Back</a>
+    </div>
+    <div>
+      <h1>Sign in to Interpreter</h1>
+      <p>Enter your access passcode to unlock live German ↔ English speech translation.</p>
+    </div>
+
+    <div class="field">
+      <label for="passcode">Access Passcode</label>
+      <div class="input-wrap">
+        <input id="passcode" type="password" placeholder="Enter passcode" required autofocus />
+        <button type="button" class="toggle-vis" id="toggleVis">Show</button>
+      </div>
+    </div>
+
+    <div class="err" id="errBox"></div>
+
+    <button class="btn-submit" id="submitBtn" type="submit">Unlock Interpreter →</button>
+    <div class="foot">Protected by HttpOnly signed session · Rate-limited</div>
+  </form>
+
+  <script>
+    const form = document.getElementById("loginForm");
+    const input = document.getElementById("passcode");
+    const toggleVis = document.getElementById("toggleVis");
+    const errBox = document.getElementById("errBox");
+    const submitBtn = document.getElementById("submitBtn");
+
+    toggleVis.onclick = () => {
+      const hidden = input.type === "password";
+      input.type = hidden ? "text" : "password";
+      toggleVis.textContent = hidden ? "Hide" : "Show";
+    };
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      errBox.classList.remove("show");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Verifying…";
+
+      try {
+        const res = await fetch("/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ password: input.value }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          errBox.textContent = data.detail || "Invalid passcode";
+          errBox.classList.add("show");
+          input.select();
+          return;
+        }
+        window.location.replace("/app");
+      } catch {
+        errBox.textContent = "Network error. Please try again.";
+        errBox.classList.add("show");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Unlock Interpreter →";
+      }
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: live-interpreter
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: AZURE_SPEECH_KEY
+        sync: false
+      - key: AZURE_SPEECH_REGION
+        value: eastasia
+      - key: APP_LOGIN_PASSWORD
+        sync: false
+      - key: APP_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "true"
+      - key: RATE_LIMIT_PER_MIN
+        value: "60"
+      - key: LOGIN_MAX_ATTEMPTS
+        value: "5"
+      - key: LOGIN_LOCKOUT_SECONDS
+        value: "300"
+      - key: SIMPLIFY_PROVIDER
+        value: none

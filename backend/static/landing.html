@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>DE ↔ EN Live Interpreter</title>
+  <style>
+    :root {
+      --bg: #f4f4f4;
+      --white: #ffffff;
+      --black: #0d0d0d;
+      --border: #e2e2e2;
+      --text: #111111;
+      --muted: #6b7280;
+      --mint: #79eb8a;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page {
+      max-width: 960px; margin: 0 auto;
+      padding: max(20px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; gap: 28px;
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-weight: 700; font-size: 15px; letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 32px; height: 32px; border-radius: 10px; background: var(--black);
+      color: var(--white); display: grid; place-items: center; font-size: 14px; font-weight: 700;
+    }
+    .nav-cta {
+      text-decoration: none; background: var(--white); color: var(--text);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 8px 16px; font-size: 13px; font-weight: 600;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .nav-cta:hover { background: var(--black); color: var(--white); transform: translateY(-1px); }
+
+    .hero {
+      background: var(--white); border: 1px solid var(--border); border-radius: 28px;
+      padding: 36px 28px; display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 28px;
+      align-items: center;
+    }
+    @media (max-width: 760px) {
+      .hero { grid-template-columns: 1fr; padding: 26px 20px; }
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 12px; font-size: 12px; font-weight: 600; color: var(--text);
+      margin-bottom: 14px;
+    }
+    .pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #16a34a;
+      box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.15);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+    h1 {
+      margin: 0 0 12px; font-size: clamp(28px, 4.5vw, 44px);
+      line-height: 1.08; letter-spacing: -0.03em; font-weight: 800;
+    }
+    .subtitle {
+      margin: 0 0 24px; color: var(--muted); font-size: 15px; line-height: 1.55;
+    }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn-primary {
+      text-decoration: none; background: var(--black); color: var(--white);
+      border-radius: 999px; padding: 13px 24px; font-size: 14px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 8px;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn-primary:hover { transform: translateY(-1px); opacity: 0.92; }
+    .secure-note {
+      font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+    }
+
+    .preview-stack {
+      display: flex; flex-direction: column; gap: 10px; position: relative;
+    }
+    .preview-card-light {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 20px; padding: 16px;
+    }
+    .preview-card-dark {
+      background: var(--black); color: var(--white); border-radius: 20px; padding: 16px;
+    }
+    .preview-label {
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+      opacity: 0.65; margin-bottom: 6px; display: flex; justify-content: space-between;
+    }
+    .preview-text { font-size: 15px; line-height: 1.4; font-weight: 500; }
+    .wave {
+      display: inline-flex; align-items: center; gap: 3px; height: 14px;
+    }
+    .wave span {
+      width: 3px; background: var(--mint); border-radius: 2px;
+      animation: eq 1.1s ease-in-out infinite;
+    }
+    .wave span:nth-child(2) { animation-delay: 0.15s; }
+    .wave span:nth-child(3) { animation-delay: 0.3s; }
+    .wave span:nth-child(4) { animation-delay: 0.45s; }
+    @keyframes eq { 0%,100% { height: 4px; } 50% { height: 14px; } }
+
+    .grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+    }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .feature {
+      background: var(--white); border: 1px solid var(--border); border-radius: 20px; padding: 18px;
+    }
+    .feature h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+    .feature p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+
+    .footer {
+      text-align: center; font-size: 12px; color: var(--muted); padding-top: 6px;
+    }
+
+    /* Fancy Loading Logo Splash */
+    .splash {
+      position: fixed; inset: 0; z-index: 999;
+      background: var(--black); color: var(--white);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    .splash.hide { opacity: 0; visibility: hidden; pointer-events: none; }
+    .logo-orb {
+      position: relative; width: 88px; height: 88px;
+      display: grid; place-items: center;
+    }
+    .logo-ring {
+      position: absolute; inset: 0; border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.12);
+      border-top-color: var(--mint);
+      border-right-color: var(--white);
+      animation: spin 1.15s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite;
+    }
+    .logo-core {
+      width: 58px; height: 58px; border-radius: 18px;
+      background: #171717; border: 1px solid rgba(255, 255, 255, 0.14);
+      display: grid; place-items: center; font-size: 24px; font-weight: 800;
+      box-shadow: 0 0 28px rgba(121, 235, 138, 0.22);
+      animation: breathe 1.6s ease-in-out infinite;
+    }
+    .splash-title {
+      font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    .splash-sub {
+      font-size: 12px; color: #9ca3af; letter-spacing: 0.02em;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+  </style>
+</head>
+<body>
+  <div id="splashLoader" class="splash" aria-hidden="true">
+    <div class="logo-orb">
+      <div class="logo-ring"></div>
+      <div class="logo-core">⇄</div>
+    </div>
+    <div class="splash-title">Live Interpreter</div>
+    <div class="splash-sub">DE ↔ EN · Neural Voice Engine</div>
+  </div>
+  <main class="page">
+    <header class="nav">
+      <div class="brand">
+        <span class="brand-mark">⇄</span>
+        <span>Live Interpreter</span>
+      </div>
+      <a class="nav-cta" href="/login">Sign In</a>
+    </header>
+
+    <section class="hero">
+      <div>
+        <div class="pill">
+          <span class="pulse-dot"></span>
+          <span>Real-Time German ↔ English</span>
+        </div>
+        <h1>Speak naturally.<br/>Hear every word.</h1>
+        <p class="subtitle">
+          Low-latency bidirectional voice translation with neural voices,
+          hands-free turn detection, and Simple-English clarity — protected behind encrypted session auth.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/login">Enter Interpreter →</a>
+          <span class="secure-note">🔒 Passcode-protected · Zero client API keys</span>
+        </div>
+      </div>
+
+      <div class="preview-stack" aria-hidden="true">
+        <div class="preview-card-light">
+          <div class="preview-label">
+            <span>From · German</span>
+            <span>DE</span>
+          </div>
+          <div class="preview-text">„Können wir uns morgen um zehn Uhr treffen?“</div>
+        </div>
+        <div class="preview-card-dark">
+          <div class="preview-label">
+            <span>To · English (Neural)</span>
+            <span class="wave"><span></span><span></span><span></span><span></span></span>
+          </div>
+          <div class="preview-text">“Can we meet tomorrow at ten o’clock?”</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="feature">
+        <h3>Split-Card Clarity</h3>
+        <p>Instant interim captions and final translations in high-contrast monochrome cards, built for mobile and desktop.</p>
+      </div>
+      <div class="feature">
+        <h3>Listen, Speak & Hands-Free</h3>
+        <p>Switch between continuous German listening, push-to-talk English replies, or automatic two-way conversation.</p>
+      </div>
+      <div class="feature">
+        <h3>Zero-Leak Architecture</h3>
+        <p>Speech keys stay on the server. Browsers receive short-lived tokens only after HttpOnly HMAC session authentication.</p>
+      </div>
+    </section>
+
+    <footer class="footer">
+      DE ↔ EN Live Interpreter · Private Access
+    </footer>
+  </main>
+  <script>
+    window.addEventListener("DOMContentLoaded", () => {
+      setTimeout(() => {
+        const splash = document.getElementById("splashLoader");
+        if (splash) splash.classList.add("hide");
+      }, 650);
+    });
+  </script>
+</body>
+</html>

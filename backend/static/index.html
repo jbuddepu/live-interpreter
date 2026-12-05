@@ -147,7 +147,10 @@
       <span id="statusDot" class="dot"></span>
       <span id="statusText">Idle</span>
     </div>
-    <button id="settingsBtn" class="pill-btn">Settings</button>
+    <div style="display:flex; gap:8px;">
+      <button id="settingsBtn" class="pill-btn">Settings</button>
+      <button id="logoutBtn" class="pill-btn">Sign Out</button>
+    </div>
   </div>
 
   <div class="row">
@@ -337,7 +340,11 @@
   async function fetchToken() {
     const headers = {};
     if (state.appKey) headers["X-App-Key"] = state.appKey;
-    const res = await fetch("/token", { headers });
+    const res = await fetch("/token", { headers, credentials: "same-origin" });
+    if (res.status === 401) {
+      window.location.replace("/login");
+      throw new Error("Session expired");
+    }
     if (!res.ok) throw new Error(`Token HTTP ${res.status}`);
     state.token = await res.json();
     return state.token;
@@ -358,7 +365,13 @@
     try {
       const headers = { "Content-Type": "application/json" };
       if (state.appKey) headers["X-App-Key"] = state.appKey;
-      const res = await fetch("/simplify", { method: "POST", headers, body: JSON.stringify({ text }) });
+      const res = await fetch("/simplify", {
+        method: "POST",
+        headers,
+        credentials: "same-origin",
+        body: JSON.stringify({ text })
+      });
+      if (res.status === 401) { window.location.replace("/login"); return null; }
       if (!res.ok) return null;
       const data = await res.json();
       return data.simple_text || null;
@@ -370,7 +383,7 @@
     if (state.entries.length > 6) state.entries = state.entries.slice(-6);
     state.partialSrc = "";
     state.partialTgt = "";
-    renderSubtitles();
+  renderSubtitles();
   }
 
   function createTranslationRecognizer(srcLang, tgtLang) {
@@ -404,7 +417,7 @@
       el("startBtn").classList.add("running");
       updateSpeakButton();
       setStatus("Listening", "live");
-      renderSubtitles();
+    renderSubtitles();
     } catch (e) {
       setError(e.message || String(e));
       await stopSession();
@@ -417,7 +430,7 @@
       if (state.holdingSpeak) return;
       state.partialSrc = e.result.text || "";
       state.partialTgt = e.result.translations.get("en") || "";
-      renderSubtitles();
+    renderSubtitles();
     };
     rec.recognized = async (_, e) => {
       if (state.holdingSpeak) return;
@@ -499,7 +512,7 @@
     el("startBtn").classList.remove("running");
     updateSpeakButton();
     setStatus("Idle", "");
-    renderSubtitles();
+  renderSubtitles();
   }
 
   function updateSpeakButton() {
@@ -552,7 +565,7 @@
     state.fontSize = Number(e.target.value);
     localStorage.setItem("fontSize", state.fontSize);
     el("fontVal").textContent = state.fontSize + "px";
-    renderSubtitles();
+  renderSubtitles();
   };
 
   document.querySelectorAll(".mode-tab").forEach(btn => {
@@ -593,7 +606,12 @@
     localStorage.setItem("simple", state.simple);
     localStorage.setItem("appKey", state.appKey);
     el("settingsModal").classList.remove("show");
-    renderSubtitles();
+  renderSubtitles();
+  };
+
+  el("logoutBtn").onclick = async () => {
+    await fetch("/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    window.location.replace("/login");
   };
 
   renderSubtitles();
