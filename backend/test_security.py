@@ -71,6 +71,31 @@ class SecurityAndAuthTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"simple_text": "Hello world"})
 
+    def test_xff_spoof_cannot_bypass_login_lockout(self) -> None:
+        os.environ["TRUST_PROXY"] = "true"
+        try:
+            for i in range(3):
+                r = self.client.post(
+                    "/auth/login",
+                    headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.5"},
+                    json={"password": "wrong"},
+                )
+                self.assertEqual(r.status_code, 401)
+            blocked = self.client.post(
+                "/auth/login",
+                headers={"X-Forwarded-For": "10.0.0.99, 203.0.113.5"},
+                json={"password": "super-secret-passcode"},
+            )
+            self.assertEqual(blocked.status_code, 429)
+        finally:
+            os.environ["TRUST_PROXY"] = "false"
+
+    def test_fail_closed_when_secrets_unset(self) -> None:
+        os.environ["APP_LOGIN_PASSWORD"] = ""
+        os.environ["APP_API_KEY"] = ""
+        os.environ["ALLOW_UNAUTHENTICATED_LOCAL_DEV"] = "false"
+        self.assertEqual(self.client.get("/token").status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

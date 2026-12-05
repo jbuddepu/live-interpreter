@@ -31,6 +31,7 @@ app = FastAPI(
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
 # Per-IP login brute-force limiter (300s window, max 5 failed attempts)
 _login_fail_buckets: dict[str, deque[float]] = defaultdict(deque)
+_MAX_BUCKET_KEYS = 4096
 
 # Ephemeral fallback secret if SESSION_SECRET env var is not set (rotates on restart)
 _EPHEMERAL_SESSION_SECRET = secrets.token_hex(32)
@@ -105,18 +106,34 @@ def _verify_session(token: str | None) -> bool:
 def _resolve_client_ip(request: Request) -> str:
     trust_proxy = os.getenv("TRUST_PROXY", "false").strip().lower() == "true"
     if trust_proxy:
+        for hdr in ("true-client-ip", "cf-connecting-ip"):
+            val = request.headers.get(hdr, "").strip()
+            if val:
+                return val
         xff = request.headers.get("x-forwarded-for", "").strip()
         if xff:
-            first_hop = xff.split(",")[0].strip()
-            if first_hop:
-                return first_hop
+            # Rightmost hop is appended by the trusted edge proxy; leftmost is client-spoofable.
+            last_hop = xff.split(",")[-1].strip()
+            if last_hop:
+                return last_hop
     return request.client.host if request.client else "unknown"
+
+
+def _prune_buckets(buckets: dict[str, deque[float]], now: float, window_sec: float) -> None:
+    if len(buckets) < _MAX_BUCKET_KEYS:
+        return
+    stale = [k for k, q in buckets.items() if not q or now - q[-1] > window_sec]
+    for k in stale:
+        buckets.pop(k, None)
+    while len(buckets) >= _MAX_BUCKET_KEYS:
+        buckets.pop(next(iter(buckets)), None)
 
 
 def _enforce_rate_limit(request: Request) -> None:
     limit = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
     client_ip = _resolve_client_ip(request)
     now = time.monotonic()
+    _prune_buckets(_rate_buckets, now, 60.0)
     bucket = _rate_buckets[client_ip]
     while bucket and now - bucket[0] > 60.0:
         bucket.popleft()
@@ -142,8 +159,11 @@ def _check_login_brute_force(request: Request) -> None:
 
 
 def _record_login_failure(request: Request) -> None:
+    now = time.monotonic()
+    window_sec = float(os.getenv("LOGIN_LOCKOUT_SECONDS", "300"))
+    _prune_buckets(_login_fail_buckets, now, window_sec)
     client_ip = _resolve_client_ip(request)
-    _login_fail_buckets[client_ip].append(time.monotonic())
+    _login_fail_buckets[client_ip].append(now)
 
 
 def _clear_login_failures(request: Request) -> None:
@@ -164,8 +184,8 @@ def _enforce_auth(request: Request, x_app_key: str | None) -> None:
         return
     if _has_valid_api_key(x_app_key):
         return
-    # Local dev convenience ONLY when neither APP_LOGIN_PASSWORD nor APP_API_KEY is configured
-    if not _get_login_password() and not os.getenv("APP_API_KEY", "").strip():
+    # Fail closed unless explicitly opted into unauthenticated local dev.
+    if os.getenv("ALLOW_UNAUTHENTICATED_LOCAL_DEV", "false").strip().lower() == "true":
         return
     raise HTTPException(status_code=401, detail="Authentication required")
 
