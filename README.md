@@ -7,6 +7,8 @@ Real-time **German ↔ English** speech-to-speech interpreter for **Android** an
 ## Features
 
 - **Real-Time German ↔ English Speech Translation** — Streams microphone audio to Azure AI Speech for low-latency recognition, translation, and neural voice synthesis (`AzureTranslationEngine`, `SpeakTranslationEngine`).
+- **Listen & Speak (Push-to-Talk) Modes** — Switch between continuous Listen mode and Push-to-Talk Speak mode (`MainScreen`, `SpeakTranslationEngine`).
+- **Bluetooth A2DP + Speaker Audio Routing** — Routes English playback to Bluetooth A2DP/BLE headsets (`DeviceSelector`) while playing German TTS over the phone's built-in speaker via `USAGE_ALARM` (`SpeakerPlaybackHelper`).
 - **Web App (`/app`) with Login Gate (`/login`)** — Serves a landing page at `/`, a passcode login page at `/login` (HMAC-SHA256 `HttpOnly` cookie + brute-force lockout), and the browser interpreter at `/app`.
 - **Secure Token Broker (`/token`)** — FastAPI exchanges `AZURE_SPEECH_KEY` for short-lived Azure STS tokens (`expires_in: 540s`) so subscription keys never ship in client apps.
 - **Customizable Voices & Playback** — English (`en-US`, `en-GB`) and German (`de-DE`) neural voices, playback speed (`0.8x–1.5x`), and adjustable subtitle font size (`TranslationSettings`).
@@ -82,7 +84,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000
    adb reverse tcp:8000 tcp:8000
    ```
    Leave the app's **Backend base URL** at `http://127.0.0.1:8000` (or set it to `http://<your-mac-lan-ip>:8000` on the same Wi-Fi).
-3. For release builds (`./gradlew assembleRelease`), add `APP_API_KEY` and `RELEASE_BACKEND_URL` to `android/local.properties` as described in [`backend/DEPLOY.md`](backend/DEPLOY.md).
+3. For release builds (`./gradlew assembleRelease`), add `APP_API_KEY` and `RELEASE_BACKEND_URL` to `android/local.properties` as described in [`backend/DEPLOY.md`](backend/DEPLOY.md). For cloud hosting of the backend, see [`render.yaml`](render.yaml) (Render Blueprint) or [`backend/DEPLOY.md`](backend/DEPLOY.md) (Azure Container Apps).
 
 ### 3. Run Tests
 
@@ -93,6 +95,12 @@ cd backend && python -m unittest test_security.py test_rate_limit.py -v
 # Android unit tests
 cd android && ./gradlew testDebugUnitTest
 
-# iOS shared Swift package tests
+# Shared Swift core vector tests (experimental iOS core package)
 cd ios/InterpreterCore && swift test
 ```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
