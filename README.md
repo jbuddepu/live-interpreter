@@ -1,35 +1,98 @@
-# DE ↔ EN Live Interpreter
+# Live Interpreter
 
-Real-time bidirectional **German ↔ English** voice interpreter across **Android**, **iOS**, and **Web (PWA)**, backed by a hardened **FastAPI** token & simplification service.
+Real-time **German ↔ English** speech-to-speech interpreter for **Android** and **Web**, backed by a FastAPI token & simplification service.
+
+---
+
+## Features
+
+- **Real-Time German ↔ English Speech Translation** — Streams microphone audio to Azure AI Speech for low-latency recognition, translation, and neural voice synthesis (`AzureTranslationEngine`, `SpeakTranslationEngine`).
+- **Web App (`/app`) with Login Gate (`/login`)** — Serves a landing page at `/`, a passcode login page at `/login` (HMAC-SHA256 `HttpOnly` cookie + brute-force lockout), and the browser interpreter at `/app`.
+- **Secure Token Broker (`/token`)** — FastAPI exchanges `AZURE_SPEECH_KEY` for short-lived Azure STS tokens (`expires_in: 540s`) so subscription keys never ship in client apps.
+- **Customizable Voices & Playback** — English (`en-US`, `en-GB`) and German (`de-DE`) neural voices, playback speed (`0.8x–1.5x`), and adjustable subtitle font size (`TranslationSettings`).
+- **Optional Simple-English Mode (`/simplify`)** — Rewrites translated English into simpler phrasing via Azure OpenAI or an OpenAI-compatible endpoint (passes text through unchanged when `SIMPLIFY_PROVIDER=none`).
+- **Experimental / In-Progress:**
+  - **Hands-Free Conversation Mode (Android)** — Turn-taking arbiter and energy VAD (`HandsFreeEngine`, `HandsFreeArbiter`) are on `main` with unit tests; on-device phone testing is pending.
+  - **iOS (`ios/`)** — Includes the `InterpreterCore` Swift Package (tested against `shared/arbiter_test_vectors.json`) and an experimental `LiveInterpreterApp` SwiftUI + `AudioRouteEngine` prototype (not yet a turnkey runnable app; requires manual Xcode + Azure Speech SDK setup).
+
+---
 
 ## Architecture
 
-- **`android/`** — Native Kotlin + Jetpack Compose Android app:
-  - Built-in microphone capture paired with Bluetooth A2DP playback (`AudioManager.MODE_NORMAL` + `USAGE_ALARM` speaker routing).
-  - Live Azure Speech Translation + Neural TTS + optional Simple-English rewriting.
-  - Listen, Speak (Push-to-Talk), and Hands-Free turn-taking modes.
-- **`backend/`** — FastAPI server + Monochrome Split-Card Web App (PWA):
-  - `/` — Landing page with animated loading splash.
-  - `/login` — Passcode-protected login with `HMAC-SHA256` signed `HttpOnly` session cookies and per-IP brute-force protection.
-  - `/app` — Full browser-based DE ↔ EN interpreter (never exposes `AZURE_SPEECH_KEY` to clients).
-  - `/token` & `/simplify` — Auth-gated Azure STS token exchange and text simplification proxies.
-- **`ios/`** — SwiftUI `LiveInterpreterApp` + `InterpreterCore` Swift Package (verified against `shared/arbiter_test_vectors.json`).
-- **`render.yaml`** — One-click Render Blueprint deployment configuration.
+```text
+┌───────────────────────────┐       GET /token (X-App-Key / Cookie)      ┌───────────────────────────┐
+│   Android App / Web App   │ ─────────────────────────────────────────▶ │     FastAPI Backend       │
+│  (Mic, VAD, Arbiter, TTS) │ ◀───────────────────────────────────────── │ (/, /login, /app, /token) │
+└─────────────┬─────────────┘       Short-lived Azure STS Token (9m)     └─────────────┬─────────────┘
+              │                                                                        │
+              │ WSS Speech + Translation                                               │ Optional /simplify
+              ▼                                                                        ▼
+┌───────────────────────────┐                                            ┌───────────────────────────┐
+│   Azure AI Speech SDK     │                                            │ Azure OpenAI / OpenAI API │
+└───────────────────────────┘                                            └───────────────────────────┘
+```
 
-## Quick Start (Backend & Web App)
+---
+
+## API Keys & Costs
+
+| Key / Service | Required? | Cost |
+| --- | --- | --- |
+| **Azure AI Speech** (`AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`) | **Yes** | **Free tier (F0)** includes 5 audio hours/month + 0.5M neural TTS chars/month; Pay-As-You-Go beyond that. |
+| **OpenAI / Azure OpenAI** (`SIMPLIFY_API_KEY`, `SIMPLIFY_ENDPOINT`) | **No** (optional `/simplify`) | Paid per token by your provider; set `SIMPLIFY_PROVIDER=none` to disable. |
+
+---
+
+## Quickstart
+
+### 1. Run the FastAPI Backend & Web App
 
 ```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
+git clone --branch main https://github.com/jbuddepu/live-interpreter.git
+cd live-interpreter/backend
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # Fill in AZURE_SPEECH_KEY, APP_LOGIN_PASSWORD, SESSION_SECRET
+cp .env.example .env
+```
+
+Edit `backend/.env` and set the required variables:
+- `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (e.g. `eastasia`)
+- `APP_LOGIN_PASSWORD` (passcode for `/login` to access `/app`)
+- `APP_API_KEY` (shared secret for Android/API `X-App-Key` requests)
+- `SESSION_SECRET` (random 64-hex secret for persistent session cookies)
+
+Start the server:
+
+```bash
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-Run security & rate-limit tests:
+- Landing page: `http://127.0.0.1:8000/`
+- Web app login: `http://127.0.0.1:8000/login` → redirects to `http://127.0.0.1:8000/app`
+
+### 2. Build & Run the Android App
+
+1. Open `android/` in **Android Studio**, or build from the terminal:
+   ```bash
+   cd android
+   ./gradlew assembleDebug
+   ```
+2. Connect your Android phone via USB and forward port `8000` (recommended for local dev):
+   ```bash
+   adb reverse tcp:8000 tcp:8000
+   ```
+   Leave the app's **Backend base URL** at `http://127.0.0.1:8000` (or set it to `http://<your-mac-lan-ip>:8000` on the same Wi-Fi).
+3. For release builds (`./gradlew assembleRelease`), add `APP_API_KEY` and `RELEASE_BACKEND_URL` to `android/local.properties` as described in [`backend/DEPLOY.md`](backend/DEPLOY.md).
+
+### 3. Run Tests
 
 ```bash
-cd backend
-.venv/bin/python -m unittest test_security.py test_rate_limit.py -v
+# Backend security & rate-limit tests
+cd backend && python -m unittest test_security.py test_rate_limit.py -v
+
+# Android unit tests
+cd android && ./gradlew testDebugUnitTest
+
+# iOS shared Swift package tests
+cd ios/InterpreterCore && swift test
 ```
